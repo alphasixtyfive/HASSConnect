@@ -126,15 +126,11 @@ public sealed partial class MediaLibraryView : UserControl
     {
         var nested = _pages.Count > 1;
         var title = nested ? _pages[^1].Title : "Browse";
-        var ancestors = nested
-            ? string.Join(" › ", _pages.Skip(1).SkipLast(1).Select(page => page.Title).Prepend("Browse"))
-            : "";
+        var ancestors = string.Join(" › ", _pages.Skip(1).SkipLast(1).Select(page => page.Title));
         PathLabel.Text = title;
-        Grid.SetRow(PathLabel, nested ? 1 : 0);
-        Grid.SetColumnSpan(PathLabel, nested ? 3 : 1);
         AncestorPath.Text = ancestors;
-        AncestorPath.Visibility = Visible(nested);
-        ToolTipService.SetToolTip(PathLabel, nested ? $"{ancestors} › {title}" : null);
+        AncestorPath.Visibility = Visible(ancestors.Length != 0);
+        ToolTipService.SetToolTip(PathLabel, ancestors.Length != 0 ? $"{ancestors} › {title}" : nested ? title : null);
         ResetSearchResults();
         SearchBox.Text = "";
         RenderItems(resetScroll: true);

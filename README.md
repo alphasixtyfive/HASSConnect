@@ -25,8 +25,9 @@ actions you choose. HASS Connect stays in the tray and uses Home Assistant’s
 [Mobile App integration](https://www.home-assistant.io/integrations/mobile_app/).
 No MQTT broker or custom integration is required.
 
-Open a live camera from Quick Access or a Home Assistant alert. Camera tiles can
-have their own buttons, and compatible local go2rtc streams support talkback.
+Use Quick Access to control devices from the tray. Open a [live camera](#camera-popups)
+or the [media player](#media-player-popup) in its own window, or create a
+[desktop shortcut](#desktop-shortcuts) for one you use often.
 
 ## Getting started
 
@@ -139,7 +140,8 @@ the [PC command reference](docs/commands.md) and [custom-command guide](docs/cus
 ## Quick access
 
 Open **Quick access** in the app to add up to 16 Home Assistant actions. Search by
-name or entity ID, choose an action and icon, then use the arrows to set the tray order.
+name or entity ID and choose an action and icon. Use a row’s **More** menu to move
+it up or down.
 Lights, switches, fans and toggle helpers support toggle, on and off; scripts, scenes and
 buttons support run. Covers offer the actions supported by each device, including toggle
 when both open and close are available. Add a **Brightness slider** for a dimmable
@@ -158,12 +160,39 @@ or press Escape to close it.
 
 ## Media player popup
 
-In **Quick access**, add a media player entity and choose **Open player**. The popup
-shows what is playing and offers playback, volume, and input controls supported by
-the selected device. **Browse** stays beneath the player so you can explore the library
-while using the playback controls. Use **Back** to move up a level and **Ctrl+F** to
-filter the current folder. Use **Mini player** in the title bar to hide Browse.
-**Show library** returns to the same folder.
+Add a media player in **Quick access** and choose **Open player**. Click its tile
+to see what’s playing, adjust the volume, or browse for something else to play.
+The available controls depend on the device. In **Browse**, press **Ctrl+F** to
+focus the search or folder filter.
+
+<p align="center">
+  <a href="docs/images/media-player.png"><img src="docs/images/media-player.png" width="580" alt="HASS Connect playing Breathe by The Prodigy with the artist’s albums open in Browse"></a>
+</p>
+
+Choose **Mini player** in the title bar when you just want the playback controls.
+**Show library** takes you back to the folder you were browsing.
+
+<p align="center">
+  <a href="docs/images/mini-player.png"><img src="docs/images/mini-player.png" width="420" alt="HASS Connect mini player with The Prodigy playing"></a>
+</p>
+
+## Camera popups
+
+Add a camera in **Quick access** and choose **View live**. You can open its live
+feed from the tray while you work. Edit the tile to put useful buttons next to
+the feed, such as a porch light. Compatible local go2rtc streams support
+two-way audio.
+
+A Home Assistant alert can also open the camera. You can choose to have the
+window pop up automatically when someone rings the doorbell. [Set up live camera
+notifications](docs/notifications.md#live-camera-notifications).
+
+## Desktop shortcuts
+
+In **Quick access**, open **More** on a player or camera tile and choose
+**Create desktop shortcut**. The Windows dialog suggests the tile’s name and
+opens on the Desktop. Choose **Create**, then double-click the shortcut
+whenever you want to open that player or camera directly.
 
 ## Move settings to another PC
 

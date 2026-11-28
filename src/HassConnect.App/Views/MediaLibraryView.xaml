@@ -6,38 +6,36 @@
   <UserControl.Resources>
     <local:ThumbnailFallbackVisibilityConverter x:Key="ThumbnailFallbackVisibility" />
   </UserControl.Resources>
-  <Grid Padding="12,8,12,10" RowSpacing="6">
+  <Grid Padding="12,8,12,10" RowSpacing="2">
     <Grid.RowDefinitions>
       <RowDefinition Height="Auto" />
       <RowDefinition Height="Auto" />
       <RowDefinition Height="*" />
       <RowDefinition Height="Auto" />
     </Grid.RowDefinitions>
-    <Grid MinHeight="48" ColumnSpacing="8" RowSpacing="2">
-      <Grid.RowDefinitions>
-        <RowDefinition Height="Auto" />
-        <RowDefinition Height="Auto" />
-      </Grid.RowDefinitions>
+    <Grid MinHeight="40" ColumnSpacing="8">
       <Grid.ColumnDefinitions>
         <ColumnDefinition Width="Auto" />
         <ColumnDefinition Width="*" />
         <ColumnDefinition Width="Auto" />
         <ColumnDefinition Width="Auto" />
       </Grid.ColumnDefinitions>
-      <Button x:Name="BackButton" Grid.RowSpan="2" Width="40" Height="40" Padding="0" Click="Back_Click"
-              Style="{StaticResource SubtleButtonStyle}" Visibility="Collapsed"
+      <Button x:Name="BackButton" Width="32" Height="36" Padding="0" VerticalAlignment="Center"
+              Click="Back_Click" Style="{StaticResource SubtleButtonStyle}" Visibility="Collapsed"
               AutomationProperties.Name="Back" ToolTipService.ToolTip="Back">
-        <FontIcon Glyph="&#xE72B;" FontSize="15" />
+        <FontIcon Glyph="&#xE72B;" FontSize="14" />
       </Button>
-      <TextBlock x:Name="AncestorPath" Grid.Column="1" Style="{StaticResource CaptionTextBlockStyle}"
-                 Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center"
-                 TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" Visibility="Collapsed" />
-      <TextBlock x:Name="PathLabel" Grid.Column="1" Text="Browse" VerticalAlignment="Center"
-                 Style="{StaticResource SubtitleTextBlockStyle}" TextWrapping="NoWrap"
-                 TextTrimming="CharacterEllipsis" AutomationProperties.HeadingLevel="Level2" />
+      <StackPanel Grid.Column="1" VerticalAlignment="Center">
+        <TextBlock x:Name="AncestorPath" Style="{StaticResource CaptionTextBlockStyle}"
+                   Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextTrimming="CharacterEllipsis"
+                   Visibility="Collapsed" />
+        <TextBlock x:Name="PathLabel" Text="Browse" Style="{StaticResource BodyStrongTextBlockStyle}" FontSize="16"
+                   MaxLines="2" TextWrapping="Wrap" TextTrimming="CharacterEllipsis"
+                   AutomationProperties.HeadingLevel="Level2" />
+      </StackPanel>
       <ProgressRing x:Name="BrowseProgress" Grid.Column="2" Width="17" Height="17"
                     Visibility="Collapsed" AutomationProperties.Name="Loading media" />
-      <AutoSuggestBox x:Name="SearchBox" Grid.Column="3" Width="176" PlaceholderText="Filter this folder"
+      <AutoSuggestBox x:Name="SearchBox" Grid.Column="3" Width="168" PlaceholderText="Filter this folder"
                       VerticalAlignment="Center" AutomationProperties.Name="Filter this folder"
                       QuerySubmitted="SearchBox_QuerySubmitted" />
     </Grid>
