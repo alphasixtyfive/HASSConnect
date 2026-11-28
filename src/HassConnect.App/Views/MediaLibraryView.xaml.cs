@@ -187,8 +187,11 @@ public sealed partial class MediaLibraryView : UserControl
         var sharedThumbnail = albumTracks.FirstOrDefault()?.Thumbnail;
         if (albumTracks.Length < 2 || albumTracks.Any(item => item.Thumbnail != sharedThumbnail))
             sharedThumbnail = null;
-        var artist = _pages.SkipLast(1).LastOrDefault(ancestor => ancestor.Entry?.MediaClass == "artist")?.Title;
-        var prefix = artist is not null && albumTracks.Length > 1 ? $"{artist} - " : null;
+        var artistPage = page.Entry?.MediaClass == "artist";
+        var artist = artistPage ? page.Title : albumTracks.Length > 1
+            ? _pages.SkipLast(1).LastOrDefault(ancestor => ancestor.Entry?.MediaClass == "artist")?.Title
+            : null;
+        var prefix = artist is null ? null : $"{artist} - ";
 
         return VisibleItems(page.Folder.Items).Where(item =>
                 CultureInfo.CurrentCulture.CompareInfo.IndexOf(item.Title, filter,
@@ -197,7 +200,8 @@ public sealed partial class MediaLibraryView : UserControl
             {
                 var albumTrack = albumTracks.Length > 0 && IsAlbumTrack(item);
                 var title = item.Title;
-                if (albumTrack && prefix is not null && title.Length > prefix.Length &&
+                if ((albumTrack || artistPage && item.MediaClass == "album") &&
+                    prefix is not null && title.Length > prefix.Length &&
                     title.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
                     title = title[prefix.Length..];
                 var thumbnail = albumTrack && item.Thumbnail == sharedThumbnail ? null : item.Thumbnail;
