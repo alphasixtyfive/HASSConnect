@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using HassConnect.Core;
+using HassConnect.HomeAssistant;
 using HassConnect.App.Views;
 using HassConnect.App.Services;
 using Microsoft.UI.Dispatching;
@@ -215,7 +216,8 @@ internal sealed partial class QuickAccessWindow : Window
         {
             FontSize = 12,
             Foreground = SecondaryBrush,
-            TextTrimming = TextTrimming.CharacterEllipsis
+            TextTrimming = TextTrimming.CharacterEllipsis,
+            MaxLines = 1
         };
         details.Children.Add(status);
         Grid.SetColumn(details, 1);
@@ -233,7 +235,7 @@ internal sealed partial class QuickAccessWindow : Window
         };
         var tile = new ActionTile(action, button, button) { Icon = icon, Status = status };
         UpdateTile(tile, null);
-        if (isConnected && action.Operation is not (QuickActionPolicy.Run or QuickActionPolicy.ViewCamera))
+        if (isConnected && action.Operation != QuickActionPolicy.Run && !QuickActionPolicy.OpensPopup(action.Operation))
             status.Text = "Loading…";
         button.Click += (_, _) => RequestAction(tile, null);
         button.AddHandler(UIElement.KeyDownEvent,
@@ -331,7 +333,8 @@ internal sealed partial class QuickAccessWindow : Window
         if (!IsVisible || _pendingAction is not null) return;
         foreach (var tile in _tiles)
         {
-            if (tile.PendingLevel is not null || tile.PointerDown) continue;
+            if (tile.Action.Operation == QuickActionPolicy.OpenMediaPlayer ||
+                tile.PendingLevel is not null || tile.PointerDown) continue;
             if (states is null)
             {
                 if (tile.IsOptimistic && !preserveOptimistic)
@@ -355,13 +358,25 @@ internal sealed partial class QuickAccessWindow : Window
         SetActionsEnabled(_isConnected);
     }
 
+    internal void SetMediaPlayerState(string entityId, MediaPlayerState? player)
+    {
+        if (!IsVisible) return;
+        var state = new QuickActionState(player?.State ?? "unavailable");
+        var nowPlaying = QuickActionLabels.NowPlaying(player);
+        foreach (var tile in _tiles)
+            if (tile.Action.Operation == QuickActionPolicy.OpenMediaPlayer && tile.Action.EntityId == entityId &&
+                (tile.State != state || tile.NowPlaying != nowPlaying))
+                UpdateTile(tile, state, nowPlaying);
+    }
+
     private static bool SameActionState(ActionTile tile, QuickActionState? state) => tile.LevelTile is not null
         ? state?.LevelFor(tile.Action.Operation) == tile.PreviousState?.LevelFor(tile.Action.Operation)
         : state?.State == tile.PreviousState?.State;
 
-    private static void UpdateTile(ActionTile tile, QuickActionState? reading)
+    private static void UpdateTile(ActionTile tile, QuickActionState? reading, (string Title, string? Artist)? nowPlaying = null)
     {
         tile.State = reading;
+        tile.NowPlaying = nowPlaying;
         if (tile.LevelTile is { } level)
         {
             level.UpdateLevel(reading?.LevelFor(tile.Action.Operation), "Unavailable");
@@ -369,9 +384,17 @@ internal sealed partial class QuickAccessWindow : Window
         }
 
         var status = QuickActionLabels.Status(tile.Action, reading);
-        tile.Status!.Text = status;
-        tile.Icon!.Foreground = reading?.State is "on" or "open" or "opening" ? AccentBrush : PrimaryBrush;
+        var subtitle = status;
         var description = $"{QuickActionLabels.Operation(tile.Action.Operation)} {tile.Action.Label}. {status}.";
+        if (nowPlaying is { } track)
+        {
+            var fullTrack = track.Artist is { } artist ? $"{track.Title} — {artist}" : track.Title;
+            subtitle = Grid.GetColumnSpan(tile.Element) > 1 ? fullTrack : track.Title;
+            description += $" {fullTrack}.";
+        }
+
+        tile.Status!.Text = subtitle;
+        tile.Icon!.Foreground = reading?.State is "playing" or "on" or "open" or "opening" ? AccentBrush : PrimaryBrush;
         AutomationProperties.SetName(tile.Input, description);
         ToolTipService.SetToolTip(tile.Input, $"{description} {tile.Action.EntityId}");
     }
@@ -396,6 +419,7 @@ internal sealed partial class QuickAccessWindow : Window
         public int Row => Grid.GetRow(Element);
         public int Column => Grid.GetColumn(Element);
         public QuickActionState? State { get; set; }
+        public (string Title, string? Artist)? NowPlaying { get; set; }
         public QuickActionState? PreviousState { get; set; }
         public bool IsOptimistic { get; set; }
         public int? PendingLevel { get; set; }
@@ -407,7 +431,7 @@ internal sealed partial class QuickAccessWindow : Window
         foreach (var tile in _tiles)
             tile.Input.IsEnabled = enabled && (tile.LevelTile is not null
                 ? tile.State?.LevelFor(tile.Action.Operation) is not null
-                : tile.State?.State != "unavailable");
+                : QuickActionPolicy.OpensPopup(tile.Action.Operation) || tile.State?.State != "unavailable");
     }
 
     private void PositionNearCursor(bool hasMessage)

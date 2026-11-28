@@ -16,6 +16,7 @@ public sealed partial class QuickAccessSettingsView : UserControl
     public event Action? AddRequested;
     public event Action<int>? EditRequested;
     public event Action<int>? RemoveRequested;
+    public event Action<int>? DesktopShortcutRequested;
     public event Action<int, int>? MoveRequested;
     public event Action<QuickAccessShortcut?>? ShortcutChanged;
 
@@ -119,27 +120,25 @@ public sealed partial class QuickAccessSettingsView : UserControl
         {
             var rowIndex = tiles[index];
             var action = _displayedActions[rowIndex];
-            var size = action.Size == QuickActionSize.Auto ? "" : $" · {action.Size}";
+            var size = action.Size == QuickActionSize.Auto ? "" : $" ({action.Size})";
             var rowActions = new StackPanel
             {
                 Orientation = Orientation.Horizontal,
                 Spacing = 4,
                 VerticalAlignment = VerticalAlignment.Center
             };
-            rowActions.Children.Add(CreateIconButton("\uE74A", $"Move {action.Label} up", index > 0,
-                () => MoveRequested?.Invoke(rowIndex, -1)));
-            rowActions.Children.Add(CreateIconButton("\uE74B", $"Move {action.Label} down", index < tiles.Length - 1,
-                () => MoveRequested?.Invoke(rowIndex, 1)));
-            var editLabel = action.Operation == QuickActionPolicy.ViewCamera ? $"Edit camera tile for {action.Label}" : $"Edit {action.Label}";
-            rowActions.Children.Add(CreateIconButton("\uE713", editLabel, _registered,
+            var editLabel = action.Operation == QuickActionPolicy.ViewCamera
+                ? $"Edit camera tile for {action.Label}" : $"Edit {action.Label}";
+            rowActions.Children.Add(CreateIconButton("\uE70F", editLabel, _registered,
                 () => EditRequested?.Invoke(rowIndex)));
-            rowActions.Children.Add(CreateIconButton("\uE74D", $"Remove {action.Label}", true,
-                () => RemoveRequested?.Invoke(rowIndex)));
+            var more = CreateIconButton("\uE712", $"More actions for {action.Label}", true);
+            more.Flyout = CreateActionMenu(action, rowIndex, canMoveUp: index > 0, canMoveDown: index < tiles.Length - 1);
+            rowActions.Children.Add(more);
 
             var row = new SettingsRow
             {
                 Title = action.Label,
-                ValueText = $"{QuickActionLabels.Operation(action.Operation)}{size} · {action.EntityId}",
+                ValueText = $"{QuickActionLabels.Operation(action.Operation)}{size}, {action.EntityId}",
                 Icon = QuickActionIcons.SourceFor(action.Icon, action.EntityId, 18),
                 AlwaysStackValue = true,
                 TrailingContent = rowActions,
@@ -151,10 +150,31 @@ public sealed partial class QuickAccessSettingsView : UserControl
         }
     }
 
-    internal static Button CreateIconButton(string glyph, string name, bool enabled, Action clicked)
+    private MenuFlyout CreateActionMenu(QuickActionDefinition action, int rowIndex, bool canMoveUp, bool canMoveDown)
+    {
+        var menu = new MenuFlyout();
+        menu.Items.Add(CreateMenuItem("Move up", canMoveUp, () => MoveRequested?.Invoke(rowIndex, -1)));
+        menu.Items.Add(CreateMenuItem("Move down", canMoveDown, () => MoveRequested?.Invoke(rowIndex, 1)));
+        if (QuickActionPolicy.OpensPopup(action.Operation))
+            menu.Items.Add(CreateMenuItem("Create desktop shortcut", _registered,
+                () => DesktopShortcutRequested?.Invoke(rowIndex)));
+        menu.Items.Add(new MenuFlyoutSeparator());
+        menu.Items.Add(CreateMenuItem("Remove", true, () => RemoveRequested?.Invoke(rowIndex)));
+        return menu;
+    }
+
+    private static MenuFlyoutItem CreateMenuItem(string text, bool enabled, Action clicked)
+    {
+        var item = new MenuFlyoutItem { Text = text, IsEnabled = enabled };
+        item.Click += (_, _) => clicked();
+        return item;
+    }
+
+    internal static Button CreateIconButton(string glyph, string name, bool enabled, Action? clicked = null)
     {
         var button = new Button
         {
+            Style = (Style)Application.Current.Resources["SubtleButtonStyle"],
             Content = new FontIcon { Glyph = glyph, FontSize = 14 },
             Width = 32,
             Height = 32,
@@ -167,7 +187,7 @@ public sealed partial class QuickAccessSettingsView : UserControl
         };
         AutomationProperties.SetName(button, name);
         ToolTipService.SetToolTip(button, name);
-        button.Click += (_, _) => clicked();
+        if (clicked is not null) button.Click += (_, _) => clicked();
         return button;
     }
 

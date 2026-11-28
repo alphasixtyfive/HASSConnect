@@ -78,12 +78,14 @@ public static partial class QuickActionPolicy
     public const string Brightness = "brightness";
     public const string Volume = "volume";
     public const string ViewCamera = "view_camera";
+    public const string OpenMediaPlayer = "open_media_player";
 
     private static readonly IReadOnlyList<string> ToggleOperations =
         Array.AsReadOnly([Toggle, TurnOn, TurnOff]);
     private static readonly IReadOnlyList<string> RunOperations = Array.AsReadOnly([Run]);
     private static readonly IReadOnlyList<string> LightLevelOperations = Array.AsReadOnly([Toggle, TurnOn, TurnOff, Brightness]);
-    private static readonly IReadOnlyList<string> MediaPlayerOperations = Array.AsReadOnly([Volume]);
+    private static readonly IReadOnlyList<string> MediaPlayerOperations = Array.AsReadOnly([OpenMediaPlayer]);
+    private static readonly IReadOnlyList<string> MediaPlayerVolumeOperations = Array.AsReadOnly([OpenMediaPlayer, Volume]);
     private static readonly IReadOnlyList<string> CameraOperations = Array.AsReadOnly([ViewCamera]);
     private static readonly IReadOnlyList<string> CoverOperations =
         Array.AsReadOnly([Toggle, OpenCover, CloseCover, StopCover]);
@@ -144,8 +146,10 @@ public static partial class QuickActionPolicy
 
     public static bool IsLevel(string operation) => operation is Brightness or Volume;
 
+    public static bool OpensPopup(string? operation) => operation is ViewCamera or OpenMediaPlayer;
+
     public static bool CanShowOnCamera(string? operation) =>
-        operation is not null && operation != ViewCamera && !IsLevel(operation);
+        operation is not null && !OpensPopup(operation) && !IsLevel(operation);
 
     public static IReadOnlyList<string> AllowedOperations(string? entityId, int? supportedFeatures = null,
         bool? supportsBrightness = null)
@@ -167,8 +171,9 @@ public static partial class QuickActionPolicy
         {
             "light" when supportsBrightness != false => LightLevelOperations,
             "light" or "switch" or "input_boolean" or "fan" => ToggleOperations,
-            "media_player" when supportedFeatures is null ||
-                supportedFeatures >= 0 && (supportedFeatures.Value & MediaPlayerVolumeSet) != 0 => MediaPlayerOperations,
+            "media_player" when EntityIdPattern().IsMatch(entityId!) =>
+                supportedFeatures is null || supportedFeatures >= 0 && (supportedFeatures.Value & MediaPlayerVolumeSet) != 0
+                    ? MediaPlayerVolumeOperations : MediaPlayerOperations,
             "script" or "scene" or "button" => RunOperations,
             "camera" when CameraEntityId.IsValid(entityId) => CameraOperations,
             _ => NoOperations

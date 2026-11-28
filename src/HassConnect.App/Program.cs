@@ -26,7 +26,7 @@ internal static class Program
             using var activation = new DesktopActivation(notifications);
             using (notifications)
             {
-                if (!activation.Start(args.Contains("--shutdown"), args.Contains("--tray"))) return 0;
+                if (!activation.Start(args)) return 0;
 
                 Application.Start(initialized =>
                 {

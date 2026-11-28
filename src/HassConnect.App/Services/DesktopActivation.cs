@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using HassConnect.Core;
@@ -13,7 +14,7 @@ namespace HassConnect.App.Services;
 internal sealed class DesktopActivation : IDisposable
 {
     private readonly AppInstance _current = AppInstance.GetCurrent();
-    private readonly ConcurrentQueue<string> _pending = new();
+    private readonly ConcurrentQueue<Action> _pending = new();
     private volatile DispatcherQueue? _dispatcher;
     private Mutex? _profileMutex;
     private bool _primary;
@@ -28,11 +29,15 @@ internal sealed class DesktopActivation : IDisposable
 
     public event Action<string>? ActionInvoked;
     public event Action? OpenRequested;
+    public event Action<string>? TileOpenRequested;
     public event Action? ExitRequested;
     public bool ShowOnLaunch { get; private set; }
 
-    public bool Start(bool shutdown, bool startInTray)
+    public bool Start(string[] arguments)
     {
+        var shutdown = arguments.Contains("--shutdown");
+        var startInTray = arguments.Contains("--tray");
+        var tile = QuickActionLaunch.GetEntityId(arguments);
         // Subscribe before claiming the key so an immediate second launch is
         // retained even while the first window and its services are starting.
         _current.Activated += Activated;
@@ -57,8 +62,9 @@ internal sealed class DesktopActivation : IDisposable
             return false;
         }
 
-        ShowOnLaunch = !startInTray && activation.Kind == ExtendedActivationKind.Launch;
-        if (!startInTray && !ShowOnLaunch) Queue(activation);
+        ShowOnLaunch = !startInTray && tile is null && activation.Kind == ExtendedActivationKind.Launch;
+        if (tile is not null) Enqueue(() => TileOpenRequested?.Invoke(tile));
+        else if (!startInTray && !ShowOnLaunch) Queue(activation);
         return true;
     }
 
@@ -105,37 +111,70 @@ internal sealed class DesktopActivation : IDisposable
 
     private void Activated(object? sender, AppActivationArguments args) => Queue(args);
 
-    private void QueueNative(string argument)
+    private void Enqueue(Action action)
     {
-        _pending.Enqueue(argument);
+        _pending.Enqueue(action);
         _dispatcher?.TryEnqueue(Drain);
     }
+
+    private void QueueNative(string argument) => Enqueue(() =>
+    {
+        if (argument == "open") OpenRequested?.Invoke();
+        else ActionInvoked?.Invoke(argument);
+    });
 
     private void Queue(AppActivationArguments args)
     {
         if (args.Kind == ExtendedActivationKind.Launch)
-            QueueNative(args.Data is ILaunchActivatedEventArgs launch &&
-                (launch.Arguments.TrimEnd().EndsWith(" --shutdown", StringComparison.Ordinal) ||
-                 launch.Arguments.TrimEnd().EndsWith(" \"--shutdown\"", StringComparison.Ordinal)) ? "exit" : "open");
+        {
+            var arguments = args.Data is ILaunchActivatedEventArgs launch ? LaunchArguments(launch.Arguments) : [];
+            if (QuickActionLaunch.GetEntityId(arguments) is { } tile)
+                Enqueue(() => TileOpenRequested?.Invoke(tile));
+            else if (arguments.Contains("--shutdown"))
+                Enqueue(() => ExitRequested?.Invoke());
+            else
+                Enqueue(() => OpenRequested?.Invoke());
+        }
         else if (args.Kind == ExtendedActivationKind.AppNotification &&
                  args.Data is AppNotificationActivatedEventArgs notification &&
                  NotificationActivation.TryParse(notification.Argument, out var action))
             QueueNative(action ?? "open");
     }
 
+    private static string[] LaunchArguments(string commandLine)
+    {
+        if (string.IsNullOrWhiteSpace(commandLine)) return [];
+        var argv = CommandLineToArgvW(commandLine, out var count);
+        if (argv == 0) return [];
+        try
+        {
+            if (count == 0) return [];
+            var first = Marshal.PtrToStringUni(Marshal.ReadIntPtr(argv));
+            var start = first?.StartsWith("--", StringComparison.Ordinal) == true ? 0 : 1;
+            var arguments = new string[count - start];
+            for (var index = start; index < count; index++)
+                arguments[index - start] = Marshal.PtrToStringUni(Marshal.ReadIntPtr(argv, index * nint.Size)) ?? "";
+            return arguments;
+        }
+        finally { _ = LocalFree(argv); }
+    }
+
     private void Drain()
     {
         while (_pending.TryDequeue(out var action))
         {
-            try
-            {
-                if (action == "open") OpenRequested?.Invoke();
-                else if (action == "exit") ExitRequested?.Invoke();
-                else ActionInvoked?.Invoke(action);
-            }
+            try { action(); }
             catch (Exception ex) { AppLog.Write("Application activation", ex.GetType().Name); }
         }
     }
+
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    private static extern nint CommandLineToArgvW(string commandLine, out int count);
+
+    [DllImport("kernel32.dll", ExactSpelling = true)]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    private static extern nint LocalFree(nint memory);
 
     public void Dispose()
     {

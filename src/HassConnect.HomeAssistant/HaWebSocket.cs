@@ -44,7 +44,9 @@ internal sealed class HaWebSocket : IAsyncDisposable
     public Task SendAsync(object payload, CancellationToken ct) =>
         _socket.SendAsync(JsonSerializer.SerializeToUtf8Bytes(payload).AsMemory(), WebSocketMessageType.Text, true, ct).AsTask();
 
-    public async Task<JsonElement> ReadAsync(CancellationToken ct)
+    public Task<JsonElement> ReadAsync(CancellationToken ct) => ReadAsync(ct, MaximumMessageBytes);
+
+    private async Task<JsonElement> ReadAsync(CancellationToken ct, int maximumMessageBytes)
     {
         using var bytes = new MemoryStream();
         var buffer = new byte[4096];
@@ -54,7 +56,7 @@ internal sealed class HaWebSocket : IAsyncDisposable
             chunk = await _socket.ReceiveAsync(buffer.AsMemory(), ct);
             if (chunk.MessageType != WebSocketMessageType.Text)
                 throw new WebSocketException("Home Assistant closed the connection.");
-            if (bytes.Length + chunk.Count > MaximumMessageBytes)
+            if (bytes.Length + chunk.Count > maximumMessageBytes)
                 throw new InvalidDataException("Home Assistant sent an unexpectedly large message.");
             bytes.Write(buffer, 0, chunk.Count);
         } while (!chunk.EndOfMessage);
@@ -63,15 +65,16 @@ internal sealed class HaWebSocket : IAsyncDisposable
         return document.RootElement.Clone();
     }
 
-    public async Task<JsonElement> ReadResultAsync(int id, CancellationToken ct, bool registrationRequest = false)
+    public async Task<JsonElement> ReadResultAsync(int id, CancellationToken ct, bool registrationRequest = false,
+        int maximumMessageBytes = MaximumMessageBytes, bool allowUnsupported = false)
     {
         while (true)
         {
-            var message = await ReadAsync(ct);
+            var message = await ReadAsync(ct, maximumMessageBytes);
             if (MessageType(message) != "result" || !message.TryGetProperty("id", out var messageId) ||
                 messageId.ValueKind != JsonValueKind.Number || !messageId.TryGetInt32(out var resultId) || resultId != id)
                 continue;
-            EnsureSuccess(message, registrationRequest);
+            EnsureSuccess(message, registrationRequest, allowUnsupported);
             return message.TryGetProperty("result", out var result) ? result : default;
         }
     }
@@ -80,7 +83,7 @@ internal sealed class HaWebSocket : IAsyncDisposable
         message.ValueKind == JsonValueKind.Object && message.TryGetProperty("type", out var type) &&
         type.ValueKind == JsonValueKind.String ? type.GetString() : null;
 
-    internal static void EnsureSuccess(JsonElement message, bool registrationRequest = false)
+    internal static void EnsureSuccess(JsonElement message, bool registrationRequest = false, bool allowUnsupported = false)
     {
         if (message.TryGetProperty("success", out var success) && success.ValueKind == JsonValueKind.True) return;
         var code = message.TryGetProperty("error", out var error) && error.ValueKind == JsonValueKind.Object &&
@@ -88,6 +91,8 @@ internal sealed class HaWebSocket : IAsyncDisposable
         if (code is "unauthorized" or "auth_invalid")
             throw new HttpRequestException("Home Assistant rejected the access token.", null, HttpStatusCode.Unauthorized);
         if (code == "not_found" && registrationRequest) throw new RegistrationRemovedException();
+        if (allowUnsupported && code is "not_supported" or "unknown_command")
+            throw new NotSupportedException("Home Assistant does not support this request.");
         throw new InvalidDataException("Home Assistant rejected a WebSocket request.");
     }
 

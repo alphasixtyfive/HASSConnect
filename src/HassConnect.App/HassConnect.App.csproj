@@ -29,6 +29,7 @@
   <ItemGroup>
     <Content Update="Assets/app.ico" CopyToOutputDirectory="PreserveNewest" />
     <Content Update="Assets/hass-connect.png" CopyToOutputDirectory="PreserveNewest" />
+    <Content Update="Assets/media-player.ico;Assets/media-player.png;Assets/camera.ico" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../../LICENSES/MaterialDesignIcons.txt" Link="MaterialDesignIcons-LICENSE.txt"
           CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <None Include="../../LICENSES/NAudio.txt" Link="NAudio-LICENSE.txt"

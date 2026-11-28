@@ -190,6 +190,8 @@ public sealed partial class MainWindow : Window
             _session.RemoteMessagesConnected, _session.RemoteMessageStatus);
         QuickAccessPage.Update(_session.Settings, _session.IsRegistered);
         _cameraPreview?.RefreshCameraActions();
+        if (_mediaPlayer is not null && !ReferenceEquals(_mediaPlayerConnection, _session.MediaConnectionIdentity))
+            _mediaPlayer.Close();
         RefreshConnectionAction();
         _tray.CanOpenHomeAssistant = !string.IsNullOrWhiteSpace(_session.Settings.ServerUrl);
         _tray.SetStatus(_session.Connected && _session.Paused ? "Connected · sensors disabled" : _session.Status);
@@ -258,6 +260,7 @@ public sealed partial class MainWindow : Window
                 "Your sensor and command choices will stay. Enter the server address and access token again to reconnect. The device in Home Assistant will remain.",
                 "Reset")) return;
         _cameraPreview?.Close();
+        _mediaPlayer?.Close();
         _connecting = true;
         try
         {
@@ -520,6 +523,7 @@ public sealed partial class MainWindow : Window
             _ => ElementTheme.Default
         };
         _cameraPreview?.SetTheme(Root.RequestedTheme);
+        _mediaPlayer?.SetTheme(Root.RequestedTheme);
     }
 
     private void UpdateTitleBar() => WindowTitleBar.Apply(this, Root.ActualTheme);
@@ -593,6 +597,7 @@ public sealed partial class MainWindow : Window
             _tray.Dispose();
             _dashboardCancellation?.Cancel();
             _cameraPreview?.Close();
+            _mediaPlayer?.Close();
             NotificationsPage.ClearTransientFeedback();
             _quickAccessWindow?.Hide(commitPendingLevel: false);
         }

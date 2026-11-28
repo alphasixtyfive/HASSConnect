@@ -9,9 +9,24 @@ namespace HassConnect.Tests;
 public sealed class QuickActionTests
 {
     [Theory]
+    [InlineData("media_player.study", true)]
+    [InlineData("camera.entry", true)]
+    [InlineData("light.desk", false)]
+    [InlineData("script.good_night", false)]
+    [InlineData("camera.entry --shutdown", false)]
+    [InlineData("media_player.", false)]
+    public void DesktopLaunchAcceptsOnlyWindowTiles(string entityId, bool supported)
+    {
+        Assert.Equal(supported ? entityId : null, QuickActionLaunch.GetEntityId(["--open-tile", entityId]));
+        Assert.Null(QuickActionLaunch.GetEntityId(["--open-tile", entityId, "--tray"]));
+        Assert.Null(QuickActionLaunch.GetEntityId(["--open-tile"]));
+    }
+
+    [Theory]
     [InlineData("light.desk", "toggle")]
     [InlineData("light.desk", "brightness")]
     [InlineData("media_player.speakers", "volume")]
+    [InlineData("media_player.speakers", "open_media_player")]
     [InlineData("fan.office", "turn_on")]
     [InlineData("input_boolean.away", "turn_off")]
     [InlineData("script.good_night", "run")]
@@ -203,11 +218,11 @@ public sealed class QuickActionTests
         Assert.Contains(QuickActionPolicy.Brightness, entities["light.dimmer"].Operations);
         Assert.Contains(QuickActionPolicy.Brightness, entities["light.off"].Operations);
         Assert.DoesNotContain(QuickActionPolicy.Brightness, entities["light.basic"].Operations);
-        Assert.Equal([QuickActionPolicy.Volume], entities["media_player.speakers"].Operations);
-        Assert.DoesNotContain("media_player.fixed", entities.Keys);
+        Assert.Equal([QuickActionPolicy.OpenMediaPlayer, QuickActionPolicy.Volume], entities["media_player.speakers"].Operations);
+        Assert.Equal([QuickActionPolicy.OpenMediaPlayer], entities["media_player.fixed"].Operations);
 
         var states = await client.GetQuickActionStatesAsync(
-            [.. entities.Keys, "media_player.fixed"], CancellationToken.None);
+            entities.Keys.ToArray(), CancellationToken.None);
         Assert.Equal(70, states["light.dimmer"].Brightness);
         Assert.Equal(0, states["light.off"].Brightness);
         Assert.Null(states["light.basic"].Brightness);

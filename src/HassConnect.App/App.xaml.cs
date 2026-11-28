@@ -24,6 +24,7 @@ public partial class App : Application
             _window = new MainWindow(_notifications, _activation);
             _window.QuitRequested += Exit;
             _activation.OpenRequested += _window.ShowWindow;
+            _activation.TileOpenRequested += _window.OpenDesktopTile;
             _activation.ExitRequested += () => _ = _window.QuitAsync();
             if (_activation.ShowOnLaunch) _window.Activate();
             _activation.MarkReady(_window.DispatcherQueue);

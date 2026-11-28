@@ -1,7 +1,6 @@
 using HassConnect.App.Services;
 using HassConnect.App.Views;
 using HassConnect.Core;
-using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
@@ -138,14 +137,7 @@ public sealed partial class MainWindow
     {
         if (_cameraPreview is { } current) return current;
         var preview = new CameraPreviewWindow(session, Root.RequestedTheme);
-        var scale = Root.XamlRoot?.RasterizationScale ?? GetDpiForWindow(_windowHandle) / 96d;
-        var workArea = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Primary).WorkArea;
-        var width = Math.Min((int)(664 * scale), workArea.Width);
-        var height = Math.Min((int)(418 * scale), workArea.Height);
-        var margin = (int)(20 * scale);
-        var left = automatic ? Math.Max(0, workArea.Width - width - margin) : (workArea.Width - width) / 2;
-        var top = automatic ? Math.Max(0, workArea.Height - height - margin) : (workArea.Height - height) / 2;
-        preview.AppWindow.MoveAndResize(new Windows.Graphics.RectInt32(workArea.X + left, workArea.Y + top, width, height));
+        PositionPopup(preview, 664, 418, this, lowerRight: automatic);
         _cameraPreview = preview;
         preview.Closed += (_, _) => _cameraPreview = null;
         return preview;

@@ -156,6 +156,15 @@ between controls, and the arrow keys adjust a focused slider. The popup stays op
 after an action and shows the latest state reported by Home Assistant. Click away
 or press Escape to close it.
 
+## Media player popup
+
+In **Quick access**, add a media player entity and choose **Open player**. The popup
+shows what is playing and offers playback, volume, and input controls supported by
+the selected device. **Browse** stays beneath the player so you can explore the library
+while using the playback controls. Use **Back** to move up a level and **Ctrl+F** to
+filter the current folder. Use **Mini player** in the title bar to hide Browse.
+**Show library** returns to the same folder.
+
 ## Move settings to another PC
 
 Under **Settings → General → Settings file**, open **Transfer** and choose **Export

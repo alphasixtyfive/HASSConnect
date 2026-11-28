@@ -36,7 +36,7 @@ public sealed partial class CameraPreviewWindow : Window
 
         SetTheme(theme);
         Surface.ActualThemeChanged += (_, _) => WindowTitleBar.Apply(this, Surface.ActualTheme);
-        AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "app.ico"));
+        PopupTaskbarIcon.Apply(this, "camera", "HassConnect.Camera");
         Surface.Loaded += Surface_Loaded;
         Closed += (_, _) =>
         {

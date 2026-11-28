@@ -1,0 +1,105 @@
+<UserControl
+    x:Class="HassConnect.App.Views.MediaLibraryView"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:local="using:HassConnect.App.Views">
+  <UserControl.Resources>
+    <local:ThumbnailFallbackVisibilityConverter x:Key="ThumbnailFallbackVisibility" />
+  </UserControl.Resources>
+  <Grid Padding="12,8,12,10" RowSpacing="6">
+    <Grid.RowDefinitions>
+      <RowDefinition Height="Auto" />
+      <RowDefinition Height="Auto" />
+      <RowDefinition Height="*" />
+      <RowDefinition Height="Auto" />
+    </Grid.RowDefinitions>
+    <Grid MinHeight="48" ColumnSpacing="8" RowSpacing="2">
+      <Grid.RowDefinitions>
+        <RowDefinition Height="Auto" />
+        <RowDefinition Height="Auto" />
+      </Grid.RowDefinitions>
+      <Grid.ColumnDefinitions>
+        <ColumnDefinition Width="Auto" />
+        <ColumnDefinition Width="*" />
+        <ColumnDefinition Width="Auto" />
+        <ColumnDefinition Width="Auto" />
+      </Grid.ColumnDefinitions>
+      <Button x:Name="BackButton" Grid.RowSpan="2" Width="40" Height="40" Padding="0" Click="Back_Click"
+              Style="{StaticResource SubtleButtonStyle}" Visibility="Collapsed"
+              AutomationProperties.Name="Back" ToolTipService.ToolTip="Back">
+        <FontIcon Glyph="&#xE72B;" FontSize="15" />
+      </Button>
+      <TextBlock x:Name="AncestorPath" Grid.Column="1" Style="{StaticResource CaptionTextBlockStyle}"
+                 Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center"
+                 TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" Visibility="Collapsed" />
+      <TextBlock x:Name="PathLabel" Grid.Column="1" Text="Browse" VerticalAlignment="Center"
+                 Style="{StaticResource SubtitleTextBlockStyle}" TextWrapping="NoWrap"
+                 TextTrimming="CharacterEllipsis" AutomationProperties.HeadingLevel="Level2" />
+      <ProgressRing x:Name="BrowseProgress" Grid.Column="2" Width="17" Height="17"
+                    Visibility="Collapsed" AutomationProperties.Name="Loading media" />
+      <AutoSuggestBox x:Name="SearchBox" Grid.Column="3" Width="176" PlaceholderText="Filter this folder"
+                      VerticalAlignment="Center" AutomationProperties.Name="Filter this folder"
+                      QuerySubmitted="SearchBox_QuerySubmitted" />
+    </Grid>
+    <InfoBar x:Name="Feedback" Grid.Row="1" Severity="Warning" IsClosable="False"
+             AutomationProperties.LiveSetting="Polite">
+      <InfoBar.ActionButton>
+        <Button x:Name="RetryButton" Content="Retry" Click="Retry_Click" Visibility="Collapsed" />
+      </InfoBar.ActionButton>
+    </InfoBar>
+    <Grid Grid.Row="2">
+      <TextBlock x:Name="EmptyMessage" Margin="0,8" TextWrapping="Wrap"
+                 Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                 AutomationProperties.LiveSetting="Polite" Visibility="Collapsed" />
+      <ListView x:Name="Items" IsItemClickEnabled="True" SelectionMode="None"
+                ItemClick="Item_Click" AutomationProperties.Name="Media items"
+                ScrollViewer.HorizontalScrollMode="Disabled" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+        <ListView.ItemTemplate>
+          <DataTemplate x:DataType="local:MediaLibraryRow">
+            <Grid ColumnSpacing="10" MinHeight="34">
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+              </Grid.ColumnDefinitions>
+              <Border Width="24" Height="24" CornerRadius="4" VerticalAlignment="Center">
+                <Grid>
+                  <FontIcon Glyph="{x:Bind Glyph}" FontSize="20"
+                            HorizontalAlignment="Center" VerticalAlignment="Center"
+                            Visibility="{Binding Source, ElementName=ThumbnailImage, Converter={StaticResource ThumbnailFallbackVisibility}}"
+                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                            AutomationProperties.AccessibilityView="Raw" />
+                  <Image x:Name="ThumbnailImage" Stretch="UniformToFill" AutomationProperties.AccessibilityView="Raw"
+                         Loaded="Thumbnail_Loaded" Unloaded="Thumbnail_Unloaded"
+                         DataContextChanged="Thumbnail_ContextChanged" />
+                </Grid>
+              </Border>
+              <StackPanel Grid.Column="1" VerticalAlignment="Center" ToolTipService.ToolTip="{x:Bind AccessibleLabel}">
+                <TextBlock Text="{x:Bind Title}" TextTrimming="CharacterEllipsis"
+                           AutomationProperties.Name="{x:Bind Item.Title}" />
+                <TextBlock Text="{x:Bind Subtitle}" Visibility="{x:Bind SubtitleVisibility}"
+                           Style="{StaticResource CaptionTextBlockStyle}" TextTrimming="CharacterEllipsis"
+                           Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+              </StackPanel>
+              <Button Grid.Column="2" Visibility="{x:Bind ExtraPlayVisibility}" Width="40" Height="40" Padding="0"
+                      Style="{StaticResource SubtleButtonStyle}"
+                      AutomationProperties.Name="{x:Bind PlayLabel}" ToolTipService.ToolTip="{x:Bind PlayLabel}"
+                      Click="Play_Click">
+                <FontIcon Glyph="&#xE768;" FontSize="15" />
+              </Button>
+            </Grid>
+          </DataTemplate>
+        </ListView.ItemTemplate>
+        <ListView.ItemContainerStyle>
+          <Style TargetType="ListViewItem">
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+            <Setter Property="MinHeight" Value="40" />
+            <Setter Property="Padding" Value="6,2" />
+          </Style>
+        </ListView.ItemContainerStyle>
+      </ListView>
+    </Grid>
+    <TextBlock x:Name="HiddenMessage" Grid.Row="3" Style="{StaticResource CaptionTextBlockStyle}" TextWrapping="Wrap"
+               Foreground="{ThemeResource TextFillColorSecondaryBrush}" Visibility="Collapsed" />
+  </Grid>
+</UserControl>

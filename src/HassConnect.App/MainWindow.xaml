@@ -224,7 +224,11 @@
         </Border>
       </StackPanel>
     </ContentDialog>
-    <ContentDialog Grid.ColumnSpan="2" x:Name="QuickActionDialog" Title="Quick action">
+    <ContentDialog Grid.ColumnSpan="2" x:Name="QuickActionDialog" Title="Quick action"
+                   BorderBrush="{ThemeResource SectionBorderBrush}">
+      <ContentDialog.Resources>
+        <Thickness x:Key="ContentDialogSeparatorThickness">0</Thickness>
+      </ContentDialog.Resources>
       <StackPanel Spacing="12" MinWidth="420">
         <Grid>
           <Border x:Name="QuickTileSettingsBackground" Style="{StaticResource Card}" Visibility="Collapsed" />

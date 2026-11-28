@@ -9,7 +9,7 @@ namespace HassConnect.App.Services;
 
 internal enum SessionState { Disconnected, Connecting, Connected, Paused, Reconnecting, Failed, SignInRequired, DeviceRemoved }
 
-internal sealed class SensorSession : IAsyncDisposable
+internal sealed partial class SensorSession : IAsyncDisposable
 {
     private sealed record QuickActionConnection(Uri Server, string AccessToken);
 

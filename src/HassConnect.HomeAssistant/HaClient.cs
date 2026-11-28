@@ -131,8 +131,8 @@ public sealed partial class HaClient : IDisposable
     {
         ArgumentNullException.ThrowIfNull(action);
         var validated = QuickActionPolicy.Create(action.EntityId, action.Label, action.Icon, action.Operation);
-        if (validated.Operation == QuickActionPolicy.ViewCamera)
-            throw new ArgumentException("Camera tiles open the local viewer.", nameof(action));
+        if (QuickActionPolicy.OpensPopup(validated.Operation))
+            throw new ArgumentException("This tile opens a local popup.", nameof(action));
         if (percentage is < 0 or > 100 || QuickActionPolicy.IsLevel(validated.Operation) != percentage.HasValue)
             throw new ArgumentException("Enter a percentage from 0 to 100 for a level action.", nameof(percentage));
 
@@ -147,8 +147,13 @@ public sealed partial class HaClient : IDisposable
             QuickActionPolicy.Volume => ("volume_set", new { entity.entity_id, volume_level = percentage / 100d }),
             _ => (validated.Operation, entity)
         };
-        using var request = Authorized(HttpMethod.Post, $"api/services/{domain}/{command.Service}");
-        request.Content = JsonContent.Create(command.Data);
+        await InvokeServiceAsync(domain, command.Service, command.Data, ct).ConfigureAwait(false);
+    }
+
+    private async Task InvokeServiceAsync(string domain, string service, object data, CancellationToken ct)
+    {
+        using var request = Authorized(HttpMethod.Post, $"api/services/{domain}/{service}");
+        request.Content = JsonContent.Create(data);
         using var response = await _http.SendAsync(request, ct);
         response.EnsureSuccessStatusCode();
     }
@@ -220,7 +225,7 @@ public sealed partial class HaClient : IDisposable
                 brightness is >= 0 and <= 255 ? (int)Math.Round(brightness.Value * 100d / 255) : null);
         }
         if (id.StartsWith("media_player.", StringComparison.Ordinal) &&
-            QuickActionPolicy.AllowedOperations(id, NumberProperty(attributes, "supported_features") ?? 0).Count != 0 &&
+            QuickActionPolicy.AllowedOperations(id, NumberProperty(attributes, "supported_features") ?? 0).Contains(QuickActionPolicy.Volume) &&
             attributes.TryGetProperty("volume_level", out var volume) && volume.ValueKind == JsonValueKind.Number &&
             volume.TryGetDouble(out var level) && level is >= 0 and <= 1)
             return new(state, Volume: (int)Math.Round(level * 100));

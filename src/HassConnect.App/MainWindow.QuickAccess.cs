@@ -1,6 +1,8 @@
 using System.ComponentModel;
-using HassConnect.Core;
+using HassConnect.App.Services;
 using HassConnect.App.Views;
+using HassConnect.Core;
+using HassConnect.HomeAssistant;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -25,6 +27,7 @@ public sealed partial class MainWindow
     private int _quickStateRequest;
     private int _quickInteractionGeneration;
     private CancellationTokenSource? _quickStateCancellation;
+    private CancellationTokenSource? _quickMediaCancellation;
 
     private void InitializeQuickAccess()
     {
@@ -35,13 +38,18 @@ public sealed partial class MainWindow
         QuickAccessPage.AddRequested += () => _ = ShowQuickActionDialogAsync(null);
         QuickAccessPage.EditRequested += index => _ = EditQuickActionAsync(index);
         QuickAccessPage.RemoveRequested += index => _ = RemoveQuickActionAsync(index);
+        QuickAccessPage.DesktopShortcutRequested += CreateDesktopTileShortcut;
         QuickAccessPage.MoveRequested += (index, direction) => _ = MoveQuickActionAsync(index, direction);
         QuickAccessPage.ShortcutChanged += shortcut => _ = SetQuickAccessShortcutAsync(shortcut);
         if (!_tray.SetQuickAccessShortcut(_session?.Settings.QuickAccessShortcut))
             QuickAccessPage.SetShortcutStatus("Saved shortcut is in use. Choose another.");
 
         _quickAccessWindow = new QuickAccessWindow();
-        _quickAccessWindow.Hidden += () => _quickStateCancellation?.Cancel();
+        _quickAccessWindow.Hidden += () =>
+        {
+            _quickStateCancellation?.Cancel();
+            _quickMediaCancellation?.Cancel();
+        };
         _quickAccessWindow.ActionRequested += (action, level) => _ = InvokeQuickActionAsync(action, level);
         _quickAccessWindow.EditRequested += () =>
         {
@@ -62,8 +70,41 @@ public sealed partial class MainWindow
             _quickAccessWindow.ShowFromShortcut(tiles, _session.Connected);
         else
             _quickAccessWindow.ShowNearTray(tiles, _session.Connected);
-        if (_session.Connected && tiles.Length > 0)
-            _ = RefreshQuickActionStatesAsync();
+        if (!_session.Connected || tiles.Length == 0) return;
+        _ = RefreshQuickActionStatesAsync();
+        var mediaPlayers = tiles.Where(tile => tile.Operation == QuickActionPolicy.OpenMediaPlayer)
+            .Select(tile => tile.EntityId).Distinct(StringComparer.Ordinal).ToArray();
+        if (mediaPlayers.Length != 0) _ = WatchQuickMediaStatesAsync(_session, mediaPlayers);
+    }
+
+    private async Task WatchQuickMediaStatesAsync(SensorSession session, string[] entityIds)
+    {
+        using var lifetime = new CancellationTokenSource();
+        _quickMediaCancellation = lifetime;
+        try
+        {
+            using var timer = new PeriodicTimer(TimeSpan.FromSeconds(4));
+            do
+            {
+                await Task.WhenAll(entityIds.Select(RefreshPlayerAsync));
+            } while (await timer.WaitForNextTickAsync(lifetime.Token));
+        }
+        catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
+        finally
+        {
+            if (ReferenceEquals(_quickMediaCancellation, lifetime)) _quickMediaCancellation = null;
+        }
+
+        async Task RefreshPlayerAsync(string entityId)
+        {
+            using var request = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
+            request.CancelAfter(TimeSpan.FromSeconds(5));
+            MediaPlayerState? player = null;
+            try { player = await session.GetMediaPlayerStateAsync(entityId, request.Token); }
+            catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { return; }
+            catch (Exception) { }
+            if (!lifetime.IsCancellationRequested) _quickAccessWindow?.SetMediaPlayerState(entityId, player);
+        }
     }
 
     private async Task SetQuickAccessShortcutAsync(QuickAccessShortcut? shortcut)
@@ -99,9 +140,10 @@ public sealed partial class MainWindow
         _quickStateRequest++; // Ignore any state request started before this command.
         try
         {
-            if (action.Operation == QuickActionPolicy.ViewCamera)
+            if (QuickActionPolicy.OpensPopup(action.Operation))
             {
-                if (OpenLiveCamera(new(action.EntityId, action.Label))) _quickAccessWindow.Hide();
+                var opened = OpenQuickActionWindow(action);
+                if (opened) _quickAccessWindow.Hide();
                 else _quickAccessWindow.ShowError("Connect to Home Assistant first.");
                 return;
             }
@@ -137,7 +179,7 @@ public sealed partial class MainWindow
         try
         {
             var states = await _session.GetQuickActionStatesAsync(
-                _session.Settings.QuickActions.Where(action => action.CameraEntityId is null && action.Operation != QuickActionPolicy.ViewCamera)
+                _session.Settings.QuickActions.Where(action => action.CameraEntityId is null && !QuickActionPolicy.OpensPopup(action.Operation))
                     .Select(action => action.EntityId).Distinct().ToArray(), cancellation.Token);
             if (request == _quickStateRequest && IsCurrentQuickInteraction(generation))
                 _quickAccessWindow.SetEntityStates(states, preserveOptimistic);

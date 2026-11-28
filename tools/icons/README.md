@@ -3,7 +3,7 @@
 The source is `src/HassConnect.App/Assets/hass-connect-icon.svg`.
 It uses cyan and white on a transparent background.
 
-To regenerate the app and tray assets:
+To regenerate the app, tray, and popup icons:
 
 ```powershell
 cd tools/icons
