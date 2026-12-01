@@ -41,7 +41,7 @@ public sealed partial class CameraPreviewWindow : Window
         Closed += (_, _) =>
         {
             _request = null;
-            _cameraActionDialog?.Hide();
+            StopCameraActions();
             StopPlayback();
             ClearSnapshot();
         };
@@ -314,6 +314,7 @@ public sealed partial class CameraPreviewWindow : Window
     private void StopPlayback()
     {
         CancelCameraAudio();
+        _useVideoAudio = false;
         _playbackTimeout.Stop();
         _hasVideo = false;
         _isLive = false;

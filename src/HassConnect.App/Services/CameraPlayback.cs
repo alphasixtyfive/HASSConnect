@@ -14,7 +14,7 @@ internal sealed class CameraPlayback(MediaHttpClient http, MediaSource source, M
     {
         var filter = new HttpBaseProtocolFilter { AllowAutoRedirect = false };
         // Home Assistant reuses the same playlist URL as live segments advance.
-        filter.CacheControl.ReadBehavior = HttpCacheReadBehavior.MostRecent;
+        filter.CacheControl.ReadBehavior = HttpCacheReadBehavior.NoCache;
         filter.CacheControl.WriteBehavior = HttpCacheWriteBehavior.NoCache;
         var http = new MediaHttpClient(filter);
         MediaSource? source = null;
@@ -30,7 +30,13 @@ internal sealed class CameraPlayback(MediaHttpClient http, MediaSource source, M
                 return null;
             }
 
-            source = MediaSource.CreateFromAdaptiveMediaSource(result.MediaSource);
+            var adaptive = result.MediaSource;
+            if (lowLatency && adaptive.IsLive)
+            {
+                // Windows clamps the requested offset to the minimum supported by the stream.
+                adaptive.DesiredLiveOffset = TimeSpan.FromSeconds(1);
+            }
+            source = MediaSource.CreateFromAdaptiveMediaSource(adaptive);
             player = new MediaPlayer { IsMuted = true, RealTimePlayback = lowLatency };
             player.CommandManager.IsEnabled = false;
             return new(http, source, player);

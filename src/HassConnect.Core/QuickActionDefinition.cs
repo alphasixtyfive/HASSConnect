@@ -24,6 +24,9 @@ public sealed record QuickActionEntity(string EntityId, string Name, string Icon
 
 public sealed record QuickActionState(string State, int? Brightness = null, int? Volume = null)
 {
+    public int? SupportedFeatures { get; init; }
+    public string? DeviceClass { get; init; }
+
     public int? LevelFor(string operation) => operation switch
     {
         QuickActionPolicy.Brightness => Brightness,
@@ -150,6 +153,27 @@ public static partial class QuickActionPolicy
 
     public static bool CanShowOnCamera(string? operation) =>
         operation is not null && !OpensPopup(operation) && !IsLevel(operation);
+
+    public static string? ResolveCameraCoverOperation(QuickActionDefinition action, QuickActionState? reading,
+        bool hasSeparateCloseAction)
+    {
+        if (action.CameraEntityId is null || Domain(action.EntityId) != "cover" || reading is null) return null;
+        var gate = reading.DeviceClass == "gate" || reading.DeviceClass is null && action.Icon == "mdi:gate";
+        var operation = (action.Operation, reading.State) switch
+        {
+            (StopCover, "opening" or "closing") => StopCover,
+            (Toggle, "closed") => OpenCover,
+            (Toggle, "open") => CloseCover,
+            (OpenCover, "closed") => OpenCover,
+            (OpenCover, "open") when gate && !hasSeparateCloseAction => CloseCover,
+            (OpenCover, "open") when !gate => OpenCover,
+            (CloseCover, "open") => CloseCover,
+            (CloseCover, "closed") when !gate => CloseCover,
+            _ => null
+        };
+        return operation is not null && AllowedOperations(action.EntityId, reading.SupportedFeatures ?? 0).Contains(operation)
+            ? operation : null;
+    }
 
     public static IReadOnlyList<string> AllowedOperations(string? entityId, int? supportedFeatures = null,
         bool? supportsBrightness = null)

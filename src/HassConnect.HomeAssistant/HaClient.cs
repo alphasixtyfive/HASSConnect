@@ -1,3 +1,4 @@
+using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Runtime.CompilerServices;
@@ -103,6 +104,22 @@ public sealed partial class HaClient : IDisposable
         }
         return states;
     }
+
+    public async Task<QuickActionState?> GetCoverStateAsync(string entityId, CancellationToken ct)
+    {
+        if (!EntityIdPatternForCover().IsMatch(entityId))
+            throw new ArgumentException("Choose a Home Assistant cover.", nameof(entityId));
+        using var request = Authorized(HttpMethod.Get, $"api/states/{entityId}");
+        using var response = await _http.SendAsync(request, ct).ConfigureAwait(false);
+        if (response.StatusCode == HttpStatusCode.NotFound) return null;
+        response.EnsureSuccessStatusCode();
+        var item = await response.Content.ReadFromJsonAsync<JsonElement>(ct).ConfigureAwait(false);
+        return StringProperty(item, "entity_id") == entityId && StringProperty(item, "state") is { } state
+            ? ReadQuickActionState(entityId, state, EntityAttributes(item)) : null;
+    }
+
+    [GeneratedRegex(@"\Acover\.[a-z0-9_]+\z", RegexOptions.CultureInvariant)]
+    private static partial Regex EntityIdPatternForCover();
 
     private async IAsyncEnumerable<JsonElement> ReadEntitiesAsync([EnumeratorCancellation] CancellationToken ct)
     {
@@ -217,6 +234,13 @@ public sealed partial class HaClient : IDisposable
     private static QuickActionState ReadQuickActionState(string id, string state, JsonElement attributes)
     {
         if (state is "unavailable" or "unknown") return new(state);
+
+        if (id.StartsWith("cover.", StringComparison.Ordinal))
+            return new(state)
+            {
+                SupportedFeatures = NumberProperty(attributes, "supported_features"),
+                DeviceClass = StringProperty(attributes, "device_class")
+            };
 
         if (id.StartsWith("light.", StringComparison.Ordinal) && SupportsBrightness(attributes))
         {

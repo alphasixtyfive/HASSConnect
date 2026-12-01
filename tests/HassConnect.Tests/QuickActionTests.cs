@@ -232,6 +232,38 @@ public sealed class QuickActionTests
         Assert.Null(states["media_player.invalid"].Volume);
     }
 
+    [Theory]
+    [InlineData("closed", 1, false, QuickActionPolicy.OpenCover)]
+    [InlineData("open", 3, false, QuickActionPolicy.CloseCover)]
+    [InlineData("open", 3, true, null)]
+    [InlineData("open", 1, false, null)]
+    [InlineData("opening", 3, false, null)]
+    [InlineData("closing", 3, false, null)]
+    [InlineData("unavailable", 3, false, null)]
+    [InlineData("unknown", 3, false, null)]
+    public async Task CameraGateActionUsesTheReportedStateAndCapabilities(string state, int features,
+        bool hasSeparateClose, string? expectedOperation)
+    {
+        const string gate = "cover.front_gate";
+        using var handler = new Handler(request =>
+        {
+            Assert.Equal(HttpMethod.Get, request.Method);
+            Assert.Equal($"/api/states/{gate}", request.RequestUri?.AbsolutePath);
+            return Task.FromResult(Response($$"""
+                {"entity_id":"{{gate}}","state":"{{state}}","attributes":{"device_class":"gate","supported_features":{{features}} } }
+                """));
+        });
+        using var client = new HaClient(new Uri("https://ha.example/"), "test-only", handler);
+        var action = QuickActionPolicy.Create(gate, "Open gate", null, QuickActionPolicy.OpenCover,
+            cameraEntityId: "camera.front_door");
+
+        var reading = await client.GetCoverStateAsync(gate, CancellationToken.None);
+
+        Assert.Equal(state, reading?.State);
+        Assert.Equal(expectedOperation, QuickActionPolicy.ResolveCameraCoverOperation(action, reading, hasSeparateClose));
+        Assert.Equal("open_cover", action.Operation);
+    }
+
     [Fact]
     public async Task EmptyQuickActionStateRequestDoesNotContactServer()
     {

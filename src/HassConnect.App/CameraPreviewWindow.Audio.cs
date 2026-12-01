@@ -10,7 +10,7 @@ public sealed partial class CameraPreviewWindow
     private CancellationTokenSource? _audioStop;
     private volatile bool _soundEnabled = true;
     private MicrophoneState _microphone;
-    private bool _useVideoAudio;
+    private volatile bool _useVideoAudio;
 
     private enum MicrophoneState { Muted, Connecting, On, Unavailable }
 
@@ -37,6 +37,7 @@ public sealed partial class CameraPreviewWindow
 
     private void ChangeCameraAudio(bool microphone)
     {
+        // Changing audio modes leaves the video player and its position alone.
         CancelCameraAudio();
         if ((_soundEnabled || microphone) && _request is { } request)
         {
@@ -56,12 +57,14 @@ public sealed partial class CameraPreviewWindow
                 // Release the old audio devices and connection before starting the next mode.
                 await previous;
                 stop.Token.ThrowIfCancellationRequested();
-                await _session.OpenCameraAudioAsync(camera, microphone, () => _soundEnabled, () => DispatcherQueue.TryEnqueue(() =>
-                {
-                    if (!ReferenceEquals(_audioStop, stop)) return;
-                    _microphone = microphone ? MicrophoneState.On : MicrophoneState.Muted;
-                    UpdateAudioControls();
-                }), stop.Token);
+                await _session.OpenCameraAudioAsync(camera, microphone, () => _soundEnabled && !_useVideoAudio,
+                    () => DispatcherQueue.TryEnqueue(() =>
+                    {
+                        if (!ReferenceEquals(_audioStop, stop)) return;
+                        _useVideoAudio = false;
+                        _microphone = microphone ? MicrophoneState.On : MicrophoneState.Muted;
+                        UpdateAudioControls();
+                    }), stop.Token);
             }
             catch (OperationCanceledException) when (stop.IsCancellationRequested) { }
             catch (Exception ex)
@@ -91,7 +94,6 @@ public sealed partial class CameraPreviewWindow
         _audioStop = null;
         stop?.Cancel();
         _microphone = MicrophoneState.Muted;
-        _useVideoAudio = false;
     }
 
     private void UpdateAudioControls()
@@ -110,11 +112,17 @@ public sealed partial class CameraPreviewWindow
         };
         ToolTipService.SetToolTip(MicrophoneButton, _microphone switch
         {
-            MicrophoneState.On => "Mute microphone",
+            MicrophoneState.On => "Stop talking",
             MicrophoneState.Connecting => "Cancel microphone connection",
-            _ => "Unmute microphone"
+            _ => "Start talking"
         });
         if (_playback is { } playback) playback.Player.IsMuted = !(_soundEnabled && _useVideoAudio);
-        if (_isLive) UpdateStatusText(_microphone == MicrophoneState.Unavailable ? "Live · Mic unavailable" : "Live");
+        if (_isLive) UpdateStatusText(_microphone switch
+        {
+            MicrophoneState.Connecting => "Live · Connecting mic…",
+            MicrophoneState.On => "Live · Mic on",
+            MicrophoneState.Unavailable => "Live · Mic unavailable",
+            _ => "Live"
+        });
     }
 }

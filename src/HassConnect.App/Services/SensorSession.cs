@@ -289,21 +289,64 @@ internal sealed partial class SensorSession : IAsyncDisposable
         return await client.GetQuickActionStatesAsync(entityIds, linked.Token);
     }
 
-    public async Task InvokeQuickActionAsync(QuickActionDefinition action, int? percentage)
+    public async Task<QuickActionState?> GetCoverStateAsync(string entityId, CancellationToken ct)
     {
         var connection = QuickActionConnectionOrThrow();
-        var ct = _lifetime.Token;
+        using var client = new HaClient(connection.Server, connection.AccessToken);
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token, ct);
+        var state = await ReadCoverStateAsync(client, entityId, linked.Token);
+        return IsQuickActionConnectionCurrent(connection) ? state : null;
+    }
+
+    public Task InvokeQuickActionAsync(QuickActionDefinition action, int? percentage, CancellationToken ct = default) =>
+        SendQuickActionAsync(action, percentage, ct);
+
+    public Task<(bool Sent, QuickActionState? State)> InvokeCameraCoverActionAsync(QuickActionDefinition action,
+        string operation, bool hasSeparateCloseAction, CancellationToken ct) =>
+        SendQuickActionAsync(action, null, ct, (operation, hasSeparateCloseAction));
+
+    private async Task<(bool Sent, QuickActionState? State)> SendQuickActionAsync(QuickActionDefinition action,
+        int? percentage, CancellationToken cancellationToken, (string Operation, bool HasSeparateCloseAction)? cover = null)
+    {
+        var connection = QuickActionConnectionOrThrow();
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token, cancellationToken);
+        var ct = linked.Token;
         // Opening a second popup can enqueue a write before the previous one finishes.
         await _quickActionGate.WaitAsync(ct);
         try
         {
-            if (!Connected || !ReferenceEquals(connection, Volatile.Read(ref _quickActionConnection)))
-                throw new InvalidOperationException("Home Assistant is not connected.");
+            EnsureQuickActionConnection();
             using var client = new HaClient(connection.Server, connection.AccessToken);
+            if (cover is { } confirmed)
+            {
+                var state = await ReadCoverStateAsync(client, action.EntityId, ct);
+                EnsureQuickActionConnection();
+                var operation = QuickActionPolicy.ResolveCameraCoverOperation(action, state, confirmed.HasSeparateCloseAction);
+                if (operation != confirmed.Operation) return (false, state);
+                action = action with { Operation = confirmed.Operation };
+            }
             await client.InvokeQuickActionAsync(action, ct, percentage);
+            return (true, null);
         }
         finally { _quickActionGate.Release(); }
+
+        void EnsureQuickActionConnection()
+        {
+            ct.ThrowIfCancellationRequested();
+            if (!IsQuickActionConnectionCurrent(connection))
+                throw new InvalidOperationException("Home Assistant is not connected.");
+        }
     }
+
+    private static async Task<QuickActionState?> ReadCoverStateAsync(HaClient client, string entityId, CancellationToken ct)
+    {
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        deadline.CancelAfter(TimeSpan.FromSeconds(5));
+        return await client.GetCoverStateAsync(entityId, deadline.Token);
+    }
+
+    private bool IsQuickActionConnectionCurrent(QuickActionConnection connection) =>
+        Connected && ReferenceEquals(connection, Volatile.Read(ref _quickActionConnection));
 
     private QuickActionConnection QuickActionConnectionOrThrow() =>
         Volatile.Read(ref _quickActionConnection) ??

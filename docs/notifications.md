@@ -128,13 +128,16 @@ To add a button to a camera, edit its tile in **Quick access** and go to
 **Camera actions**. Choose **Add action**, select a Home Assistant entity, and
 choose what it does.
 For example, select a gate cover and choose **Open**. The button appears on
-that camera from either launch path.
+that camera from either launch path. It shows the gate’s state and offers
+**Close gate** when the gate is open and supports closing. If you configure a
+separate **Close** button for the same gate, each button keeps its own direction.
 Multiple buttons appear in the **Actions** menu. Cover commands ask for
 confirmation before sending.
 
 The camera popup starts with sound on and the microphone muted. Use the speaker
-icon to mute camera sound or the microphone icon to start talking. Switching cameras,
-reconnecting, or closing the popup mutes the microphone. For low-latency voice, the
+icon to mute camera sound or the microphone icon to start talking. The live video
+keeps playing while the microphone connects, and the status shows when it is on.
+Switching cameras, reconnecting, or closing the popup mutes the microphone. For low-latency voice, the
 local go2rtc stream name must match the camera entity’s name after `camera.` and
 offer PCMU on RTSP port 8554. When go2rtc playback is unavailable, the viewer
 uses audio from the HLS feed if present. HLS video can lag behind go2rtc audio.
