@@ -64,6 +64,37 @@ public sealed partial class HaClient : IDisposable
         return ResolveCameraStream(server, StringProperty(result, "url"));
     }
 
+    public async Task<CameraWebRtcSignaling?> OpenCameraWebRtcAsync(string entityId, CancellationToken ct)
+    {
+        if (!CameraEntityId.IsValid(entityId))
+            throw new ArgumentException("Enter a camera entity ID, for example camera.front_door.", nameof(entityId));
+
+        var socket = await HaWebSocket.ConnectAsync(_http.BaseAddress!, _token, ct).ConfigureAwait(false);
+        try
+        {
+            await socket.SendAsync(new { id = 1, type = "camera/capabilities", entity_id = entityId }, ct).ConfigureAwait(false);
+            var capabilities = await socket.ReadResultAsync(1, ct, allowUnsupported: true).ConfigureAwait(false);
+            if (capabilities.ValueKind == JsonValueKind.Object &&
+                capabilities.TryGetProperty("frontend_stream_types", out var types) && types.ValueKind == JsonValueKind.Array &&
+                types.EnumerateArray().Any(type => type.ValueKind == JsonValueKind.String && type.GetString() == "web_rtc"))
+            {
+                await socket.SendAsync(new { id = 2, type = "camera/webrtc/get_client_config", entity_id = entityId }, ct)
+                    .ConfigureAwait(false);
+                var config = await socket.ReadResultAsync(2, ct, allowUnsupported: true).ConfigureAwait(false);
+                if (config.ValueKind == JsonValueKind.Object) return new(socket, entityId, config);
+            }
+        }
+        catch (NotSupportedException) { }
+        catch
+        {
+            await socket.DisposeAsync().ConfigureAwait(false);
+            throw;
+        }
+
+        await socket.DisposeAsync().ConfigureAwait(false);
+        return null;
+    }
+
     internal static Uri ResolveCameraStream(Uri server, string? path)
     {
         if (path is null || !CameraStreamPathPattern().IsMatch(path))

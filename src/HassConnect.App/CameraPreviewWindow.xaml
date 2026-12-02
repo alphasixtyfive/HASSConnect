@@ -10,6 +10,7 @@
                 BorderThickness="1" CornerRadius="{ThemeResource OverlayCornerRadius}">
             <Grid x:Name="Viewport" SizeChanged="Viewport_SizeChanged">
                 <MediaPlayerElement x:Name="Video" AreTransportControlsEnabled="False" />
+                <Border x:Name="BrowserVideoHost" IsHitTestVisible="False" />
                 <Image x:Name="Snapshot" Visibility="Collapsed" AutomationProperties.Name="Camera snapshot" />
                 <FontIcon x:Name="EmptyPreview" Glyph="&#xE722;" FontSize="32" Foreground="#A2A4AB"
                           HorizontalAlignment="Center" VerticalAlignment="Center" />

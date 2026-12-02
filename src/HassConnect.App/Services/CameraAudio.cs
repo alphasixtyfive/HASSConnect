@@ -33,10 +33,11 @@ internal static class CameraAudio
         speaker.Play();
         if (!microphoneEnabled) connected();
         var receive = ReceiveAsync(audio, speakerBuffer, speakerEnabled, stop.Token);
+        var maintain = audio.MaintainConnectionAsync(stop.Token);
         var send = microphoneEnabled ? SendMicrophoneAsync(audio, format, connected, stop.Token) : Task.Delay(Timeout.Infinite, stop.Token);
         try
         {
-            var completed = await Task.WhenAny(receive, send, speakerFailure.Task).ConfigureAwait(false);
+            var completed = await Task.WhenAny(receive, maintain, send, speakerFailure.Task).ConfigureAwait(false);
             if (completed == speakerFailure.Task) throw await speakerFailure.Task.ConfigureAwait(false);
             await completed.ConfigureAwait(false);
             ct.ThrowIfCancellationRequested();
@@ -45,7 +46,7 @@ internal static class CameraAudio
         finally
         {
             await stop.CancelAsync().ConfigureAwait(false);
-            try { await Task.WhenAll(receive, send).ConfigureAwait(false); }
+            try { await Task.WhenAll(receive, maintain, send).ConfigureAwait(false); }
             catch when (stop.IsCancellationRequested) { }
         }
     }

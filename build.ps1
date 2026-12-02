@@ -24,7 +24,7 @@ try {
         'Views/SettingsRow.xbf', 'Views/SensorSettingsView.xbf', 'Views/NotificationSettingsView.xbf', 'Views/ControlSettingsView.xbf',
         'Views/QuickAccessSettingsView.xbf', 'Views/QuickActionIconPicker.xbf', 'Views/CustomCommandDialog.xbf',
         'Views/QuickAccessLevelTile.xbf',
-        'Views/UpdateSettingsView.xbf', 'Views/AboutView.xbf', 'Assets/app.ico', 'Assets/hass-connect.png', 'NAudio-LICENSE.txt') {
+        'Views/UpdateSettingsView.xbf', 'Views/AboutView.xbf', 'Assets/app.ico', 'Assets/hass-connect.png', 'NAudio-LICENSE.txt', 'HlsJs-LICENSE.txt') {
         if (-not (Test-Path -LiteralPath (Join-Path $OutputDirectory $resource))) { throw "Published app is missing $resource." }
     }
     Write-Host "Ready: $OutputDirectory/HassConnect.App.exe"

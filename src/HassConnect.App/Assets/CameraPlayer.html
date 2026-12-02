@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; media-src blob:">
+<style>
+  html, body, video {width: 100%; height: 100%; margin: 0; overflow: hidden; background: #101113;}
+  video {display: block; object-fit: contain;}
+</style>
+<video autoplay muted playsinline aria-hidden="true"></video>
+<!-- HLS runtime -->
+<script>
+  const video = document.querySelector("video");
+  const bridge = window.chrome.webview;
+  const frames = new MediaStream();
+  const pending = [];
+  let peer, disconnect, reportedConnection = false;
+  let messages = Promise.resolve();
+  const post = (type, data = {}) => bridge.postMessage({ type, ...data });
+  const fit = () => {
+    const media = video.videoWidth / video.videoHeight;
+    const viewport = video.clientWidth / video.clientHeight;
+    video.style.objectFit = Math.min(media, viewport) / Math.max(media, viewport) >= .94 ? "cover" : "contain";
+  };
+
+  video.addEventListener("resize", fit);
+  window.addEventListener("resize", fit);
+  const fail = reason => post("failed", { reason });
+  video.addEventListener("error", () => fail("The video element reported an error."));
+  video.requestVideoFrameCallback(() => post("playing"));
+
+  function startHls(url) {
+    if (!window.Hls?.isSupported()) {
+      fail("Browser does not support HLS decoding.");
+      return;
+    }
+    const hls = new Hls({
+      lowLatencyMode: true,
+      // Use the playlist's hold-back so the server determines the safe live edge.
+      liveMaxLatencyDurationCount: 4,
+      maxLiveSyncPlaybackRate: 1.1,
+      maxBufferLength: 12,
+      backBufferLength: 6,
+      enableWorker: false,
+      liveMaxUnchangedPlaylistRefresh: 4
+    });
+    hls.on(Hls.Events.ERROR, (_, error) => {
+      if (error.fatal) {
+        hls.destroy();
+        fail(`HLS playback failed (${error.details}).`);
+      }
+    });
+    hls.attachMedia(video);
+    hls.loadSource(url);
+  }
+
+  async function start(config) {
+    peer = new RTCPeerConnection({ bundlePolicy: "max-bundle", ...config.configuration });
+    if (config.dataChannel) peer.createDataChannel(config.dataChannel);
+    peer.addTransceiver("video", { direction: "recvonly" });
+    peer.addTransceiver("audio", { direction: "recvonly" });
+    peer.ontrack = ({ track }) => {
+      if (track.kind === "video") track.onended = () => fail("The video track ended.");
+      frames.addTrack(track);
+      video.srcObject ??= frames;
+    };
+    peer.onicecandidate = ({ candidate }) => {
+      if (candidate) post("candidate", { candidate: candidate.toJSON() });
+    };
+    peer.onconnectionstatechange = () => {
+      clearTimeout(disconnect);
+      if (peer.connectionState === "connected" && !reportedConnection) {
+        reportedConnection = true;
+        post("connected");
+      }
+      if (peer.connectionState === "failed") fail("The media connection failed.");
+      if (peer.connectionState === "disconnected") disconnect = setTimeout(() => fail("The media connection was lost."), 4000);
+    };
+    const offer = await peer.createOffer();
+    await peer.setLocalDescription(offer);
+    post("offer", { offer: offer.sdp });
+  }
+
+  async function addRemoteCandidate(candidate) {
+    if (!candidate || typeof candidate.candidate !== "string") return;
+    if (candidate.sdpMid == null && candidate.sdpMLineIndex == null) {
+      candidate = { ...candidate, sdpMLineIndex: 0 };
+    }
+    try { await peer.addIceCandidate(candidate); }
+    catch (error) {
+      if (error.name !== "OperationError") throw error;
+    }
+  }
+
+  async function receive(message) {
+    switch (message.type) {
+      case "start":
+        await start(message.config);
+        break;
+      case "hls":
+        startHls(message.url);
+        break;
+      case "answer":
+        await peer.setRemoteDescription({ type: "answer", sdp: message.answer });
+        for (const candidate of pending.splice(0)) await addRemoteCandidate(candidate);
+        break;
+      case "candidate":
+        if (peer.remoteDescription) await addRemoteCandidate(message.candidate);
+        else if (pending.length < 64) pending.push(message.candidate);
+        break;
+      case "mute":
+        video.muted = message.muted;
+        break;
+    }
+  }
+
+  bridge.addEventListener("message", ({ data }) => {
+    messages = messages.then(() => receive(data)).catch(error => fail(`Could not apply ${data.type} (${error.name}).`));
+  });
+  post("ready");
+</script>

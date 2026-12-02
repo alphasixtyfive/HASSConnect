@@ -117,6 +117,7 @@ public sealed partial class CameraPreviewWindow
             _ => "Start talking"
         });
         if (_playback is { } playback) playback.Player.IsMuted = !(_soundEnabled && _useVideoAudio);
+        _browserPlayback?.SetMuted(!(_soundEnabled && _useVideoAudio));
         if (_isLive) UpdateStatusText(_microphone switch
         {
             MicrophoneState.Connecting => "Live · Connecting mic…",

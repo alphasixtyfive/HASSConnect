@@ -19,6 +19,7 @@ public sealed partial class CameraPreviewWindow : Window
     private readonly DispatcherQueueTimer _playbackTimeout;
     private CameraOpenRequest? _request;
     private CameraPlayback? _playback;
+    private CameraBrowserPlayback? _browserPlayback;
     private CancellationTokenSource? _attempt;
     private CancellationTokenSource? _snapshotStop;
     private long _startedAt;
@@ -68,7 +69,8 @@ public sealed partial class CameraPreviewWindow : Window
     internal void OpenCamera(CameraOpenRequest request)
     {
         // Repeated alerts for the current camera keep its video and microphone state.
-        if (_attempt is null || _request?.EntityId != request.EntityId)
+        var switchingCamera = _attempt is null || _request?.EntityId != request.EntityId;
+        if (switchingCamera)
         {
             _cameraActionDialog?.Hide();
             CameraActionFeedback.IsOpen = false;
@@ -77,15 +79,15 @@ public sealed partial class CameraPreviewWindow : Window
             _request = request;
             Title = string.IsNullOrWhiteSpace(request.Title) ? request.EntityId : request.Title;
             _retried = false;
-            _ = StartPlaybackAsync();
         }
         if (request.LoadSnapshot is { } loadSnapshot) _ = ShowSnapshotAsync(loadSnapshot);
 
-        RefreshCameraActions();
         if (AppWindow.Presenter is OverlappedPresenter presenter)
             presenter.IsAlwaysOnTop = request.Automatic;
         if (request.Automatic) AppWindow.Show(activateWindow: false);
         else Activate();
+        if (switchingCamera) _ = StartPlaybackAsync();
+        RefreshCameraActions();
     }
 
     private void Close_Invoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
@@ -108,13 +110,25 @@ public sealed partial class CameraPreviewWindow : Window
         var token = attempt.Token;
         _startedAt = Stopwatch.GetTimestamp();
         SetStatus(_retried ? "Reconnecting…" : "Connecting…", busy: true);
-        _playbackTimeout.Interval = TimeSpan.FromSeconds(_retried ? 12 : 15);
-        _playbackTimeout.Start();
 
         try
         {
+            if (!_retried)
+            {
+                await PlayBrowserAsync("WebRTC", (playback, live) =>
+                    playback.PlayWebRtcAsync(ct => _session.OpenCameraWebRtcAsync(request.EntityId, ct), live, token), token);
+            }
+
+            _playbackTimeout.Interval = TimeSpan.FromSeconds(_retried ? 12 : 15);
+            _playbackTimeout.Start();
             var uri = await _session.GetCameraStreamAsync(request.EntityId, token);
             token.ThrowIfCancellationRequested();
+            if (!_retried)
+            {
+                _playbackTimeout.Stop();
+                await PlayBrowserAsync("LL-HLS", (playback, live) => playback.PlayHlsAsync(uri, live, token), token);
+                _playbackTimeout.Start();
+            }
             var playback = await CameraPlayback.OpenAsync(uri, lowLatency: !_retried, token);
             if (token.IsCancellationRequested)
             {
@@ -156,6 +170,28 @@ public sealed partial class CameraPreviewWindow : Window
         }
     }
 
+    private async Task PlayBrowserAsync(string transport, Func<CameraBrowserPlayback, Action, Task> play, CancellationToken ct)
+    {
+        using var playback = _browserPlayback = new CameraBrowserPlayback(BrowserVideoHost);
+        try
+        {
+            await play(playback, () => ReportPlaying(transport, Stopwatch.GetTimestamp()));
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested)
+        {
+            if (ex is IOException or TimeoutException) AppLog.Write($"Camera {transport}", ex.Message);
+            else AppLog.Write($"Camera {transport}", ex);
+        }
+        finally { if (ReferenceEquals(_browserPlayback, playback)) _browserPlayback = null; }
+        ct.ThrowIfCancellationRequested();
+        if (!_hasVideo) return;
+        CancelCameraAudio();
+        _useVideoAudio = false;
+        _hasVideo = false;
+        SetStatus("Reconnecting…", busy: true);
+        _startedAt = Stopwatch.GetTimestamp();
+    }
+
     private void PlaybackSession_Changed(MediaPlaybackSession session, object args)
     {
         var observedAt = Stopwatch.GetTimestamp();
@@ -165,15 +201,7 @@ public sealed partial class CameraPreviewWindow : Window
             UpdateFraming();
             if (session.PlaybackState == MediaPlaybackState.Playing && session.NaturalVideoWidth > 0)
             {
-                _playbackTimeout.Stop();
-                var firstFrame = !_hasVideo;
-                _hasVideo = true;
-                if (!_isLive) SetStatus("Live", live: true);
-                if (firstFrame)
-                {
-                    AppLog.Write("Camera playback startup", $"{_request?.EntityId}: {Stopwatch.GetElapsedTime(_startedAt, observedAt).TotalMilliseconds:F0} ms");
-                    StartCameraAudio();
-                }
+                ReportPlaying("HLS", observedAt);
             }
             else if (session.PlaybackState == MediaPlaybackState.Buffering && _hasVideo && !_playbackTimeout.IsRunning)
             {
@@ -182,6 +210,18 @@ public sealed partial class CameraPreviewWindow : Window
                 SetStatus("Buffering…", busy: true);
             }
         });
+    }
+
+    private void ReportPlaying(string transport, long observedAt)
+    {
+        _playbackTimeout.Stop();
+        var firstFrame = !_hasVideo;
+        _hasVideo = true;
+        if (!_isLive) SetStatus("Live", live: true);
+        if (!firstFrame) return;
+        AppLog.Write("Camera playback startup",
+            $"{_request?.EntityId} ({transport}): {Stopwatch.GetElapsedTime(_startedAt, observedAt).TotalMilliseconds:F0} ms");
+        StartCameraAudio();
     }
 
     private void Media_Failed(MediaPlayer player, MediaPlayerFailedEventArgs args)
@@ -322,6 +362,8 @@ public sealed partial class CameraPreviewWindow : Window
         _attempt = null;
         attempt?.Cancel();
         attempt?.Dispose();
+        _browserPlayback?.Dispose();
+        _browserPlayback = null;
         using var playback = _playback;
         _playback = null;
         if (playback is null) return;

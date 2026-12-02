@@ -5,6 +5,21 @@ namespace HassConnect.Tests;
 
 public sealed class CameraStreamTests
 {
+    [Theory]
+    [InlineData("http://ha.local:8123/api/hls/example_token/playlist.m3u8?_HLS_msn=10&_HLS_part=2", true)]
+    [InlineData("http://ha.local:8123/api/hls/example_token/segment/14732.0.m4s", true)]
+    [InlineData("http://ha.local:8123/api/hls/example_token/init.mp4", true)]
+    [InlineData("http://ha.local:8123/api/hls/other_token/init.mp4", false)]
+    [InlineData("http://other.local:8123/api/hls/example_token/init.mp4", false)]
+    [InlineData("http://ha.local:8123/api/hls/example_token/../../states.m3u8", false)]
+    [InlineData("http://ha.local:8123/api/hls/example_token/segment%2f14732.0.m4s", false)]
+    [InlineData("http://ha.local:8123/api/hls/example_token/payload.js", false)]
+    public void HlsRendererCanOnlyFetchMediaFromTheCurrentStreamDirectory(string url, bool allowed)
+    {
+        var manifest = new Uri("http://ha.local:8123/api/hls/example_token/master_playlist.m3u8");
+        Assert.Equal(allowed, CameraHlsRequest.IsMediaRequest(manifest, new Uri(url)));
+    }
+
     private static readonly Uri Server = new("https://ha.example:8123/");
 
     [Fact]

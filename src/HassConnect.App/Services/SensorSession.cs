@@ -247,6 +247,14 @@ internal sealed partial class SensorSession : IAsyncDisposable
         return await client.GetCameraStreamAsync(entityId, linked.Token);
     }
 
+    public async Task<CameraWebRtcSignaling?> OpenCameraWebRtcAsync(string entityId, CancellationToken cancellationToken)
+    {
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token, cancellationToken);
+        var connection = QuickActionConnectionOrThrow();
+        using var client = new HaClient(connection.Server, connection.AccessToken);
+        return await client.OpenCameraWebRtcAsync(entityId, linked.Token);
+    }
+
     public async Task OpenCameraAudioAsync(string entityId, bool microphoneEnabled, Func<bool> speakerEnabled,
         Action connected, CancellationToken cancellationToken)
     {

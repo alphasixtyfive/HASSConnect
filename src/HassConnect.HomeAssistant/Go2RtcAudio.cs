@@ -14,6 +14,7 @@ public sealed class Go2RtcAudio : IDisposable
     private readonly TcpClient _client;
     private readonly NetworkStream _network;
     private readonly BufferedStream _input;
+    private readonly SemaphoreSlim _writes = new(1);
     private readonly byte[] _singleByte = new byte[1];
     private readonly byte[] _frameHeader = new byte[4];
     private readonly byte[] _rtp = new byte[4096];
@@ -21,6 +22,9 @@ public sealed class Go2RtcAudio : IDisposable
     private ushort _sequence = (ushort)RandomNumberGenerator.GetInt32(ushort.MaxValue);
     private uint _timestamp;
     private int _cseq;
+    private int _firstKeepAlive;
+    private Uri _uri = null!;
+    private string _sessionHeader = "";
     private byte _receivePayload;
     private byte? _talkPayload;
 
@@ -31,7 +35,10 @@ public sealed class Go2RtcAudio : IDisposable
         _input = new BufferedStream(_network, 8192);
     }
 
-    public static async Task<Go2RtcAudio> ConnectAsync(Uri server, string entityId, bool talkback, CancellationToken ct)
+    public static Task<Go2RtcAudio> ConnectAsync(Uri server, string entityId, bool talkback, CancellationToken ct) =>
+        ConnectAsync(server, entityId, talkback, Port, ct);
+
+    internal static async Task<Go2RtcAudio> ConnectAsync(Uri server, string entityId, bool talkback, int port, CancellationToken ct)
     {
         if (!CameraEntityId.IsValid(entityId)) throw new ArgumentException("Choose a camera first.", nameof(entityId));
 
@@ -44,11 +51,11 @@ public sealed class Go2RtcAudio : IDisposable
         Go2RtcAudio? audio = null;
         try
         {
-            await client.ConnectAsync(localAddresses, Port, timeout.Token).ConfigureAwait(false);
+            await client.ConnectAsync(localAddresses, port, timeout.Token).ConfigureAwait(false);
             audio = new(client);
             var address = ((IPEndPoint)client.Client.RemoteEndPoint!).Address;
             if (address.IsIPv4MappedToIPv6) address = address.MapToIPv4();
-            var origin = new UriBuilder("rtsp", address.ToString(), Port, entityId["camera.".Length..]).Uri;
+            var origin = new UriBuilder("rtsp", address.ToString(), port, entityId["camera.".Length..]).Uri;
             await audio.OpenAsync(origin, talkback, timeout.Token).ConfigureAwait(false);
             return audio;
         }
@@ -72,15 +79,29 @@ public sealed class Go2RtcAudio : IDisposable
         var session = setup.Headers.GetValueOrDefault("Session", "").Split(';', 2)[0].Trim();
         if (string.IsNullOrEmpty(session) || session.Any(character => !char.IsAsciiLetterOrDigit(character) && character is not '-' and not '_'))
             throw new InvalidDataException("go2rtc did not establish an audio session.");
+        _sessionHeader = $"Session: {session}\r\n";
         if (talkback)
         {
             var send = FindTrack(response.Body, "sendonly");
             await RequestAsync("SETUP", new Uri(root, send.Control),
-                $"Transport: RTP/AVP/TCP;unicast;interleaved=2-3\r\nSession: {session}\r\n", ct).ConfigureAwait(false);
+                "Transport: RTP/AVP/TCP;unicast;interleaved=2-3\r\n" + _sessionHeader, ct).ConfigureAwait(false);
             _talkPayload = send.Payload;
         }
-        await RequestAsync("PLAY", uri, $"Session: {session}\r\n", ct).ConfigureAwait(false);
+        await RequestAsync("PLAY", uri, _sessionHeader, ct).ConfigureAwait(false);
+        _uri = uri;
+        _firstKeepAlive = _cseq + 1;
     }
+
+    public async Task MaintainConnectionAsync(CancellationToken ct)
+    {
+        // go2rtc closes an RTSP consumer that sends no traffic for 60 seconds.
+        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(25));
+        while (await timer.WaitForNextTickAsync(ct).ConfigureAwait(false))
+            await SendKeepAliveAsync(ct).ConfigureAwait(false);
+    }
+
+    internal ValueTask SendKeepAliveAsync(CancellationToken ct) =>
+        SendRequestAsync("OPTIONS", _uri, _sessionHeader, Interlocked.Increment(ref _cseq), ct);
 
     internal static (string Control, byte Payload) FindTrack(string sdp, string direction)
     {
@@ -109,9 +130,18 @@ public sealed class Go2RtcAudio : IDisposable
     {
         while (true)
         {
-            await _input.ReadExactlyAsync(_frameHeader, ct).ConfigureAwait(false);
+            await _input.ReadExactlyAsync(_frameHeader.AsMemory(0, 1), ct).ConfigureAwait(false);
+            if (_frameHeader[0] == 'R')
+            {
+                var response = await ReadResponseAsync("R", ct).ConfigureAwait(false);
+                if (response.Sequence < _firstKeepAlive || response.Sequence > Volatile.Read(ref _cseq))
+                    throw new InvalidDataException("Unexpected go2rtc keepalive response.");
+                continue;
+            }
+            if (_frameHeader[0] != '$') throw new InvalidDataException("Invalid go2rtc audio packet.");
+            await _input.ReadExactlyAsync(_frameHeader.AsMemory(1), ct).ConfigureAwait(false);
             var length = BinaryPrimitives.ReadUInt16BigEndian(_frameHeader.AsSpan(2));
-            if (_frameHeader[0] != '$' || length > _rtp.Length) throw new InvalidDataException("Invalid go2rtc audio packet.");
+            if (length > _rtp.Length) throw new InvalidDataException("Invalid go2rtc audio packet.");
             await _input.ReadExactlyAsync(_rtp.AsMemory(0, length), ct).ConfigureAwait(false);
             if (_frameHeader[1] != 0 || length < 12 || (_rtp[0] >> 6) != 2 || (_rtp[1] & 127) != _receivePayload) continue;
             var offset = 12 + (_rtp[0] & 15) * 4;
@@ -141,15 +171,32 @@ public sealed class Go2RtcAudio : IDisposable
         BinaryPrimitives.WriteUInt32BigEndian(packet.AsSpan(12), _ssrc);
         samples.CopyTo(packet.AsMemory(16));
         _timestamp += (uint)samples.Length;
-        return _network.WriteAsync(packet, ct);
+        return WriteAsync(packet, ct);
     }
 
     private async Task<(Dictionary<string, string> Headers, string Body)> RequestAsync(string method, Uri uri, string headers, CancellationToken ct)
     {
         var sequence = ++_cseq;
-        await _network.WriteAsync(Encoding.ASCII.GetBytes($"{method} {uri.AbsoluteUri} RTSP/1.0\r\nCSeq: {sequence}\r\n{headers}\r\n"), ct)
-            .ConfigureAwait(false);
-        var status = await ReadLineAsync(ct).ConfigureAwait(false);
+        await SendRequestAsync(method, uri, headers, sequence, ct).ConfigureAwait(false);
+        var response = await ReadResponseAsync("", ct).ConfigureAwait(false);
+        if (response.Sequence != sequence) throw new InvalidDataException("Unexpected go2rtc response sequence.");
+        return (response.Headers, response.Body);
+    }
+
+    private ValueTask SendRequestAsync(string method, Uri uri, string headers, int sequence, CancellationToken ct) =>
+        WriteAsync(Encoding.ASCII.GetBytes($"{method} {uri.AbsoluteUri} RTSP/1.0\r\nCSeq: {sequence}\r\n{headers}\r\n"), ct);
+
+    private async ValueTask WriteAsync(ReadOnlyMemory<byte> packet, CancellationToken ct)
+    {
+        await _writes.WaitAsync(ct).ConfigureAwait(false);
+        try { await _network.WriteAsync(packet, ct).ConfigureAwait(false); }
+        finally { _writes.Release(); }
+    }
+
+    private async Task<(int Sequence, Dictionary<string, string> Headers, string Body)> ReadResponseAsync(
+        string prefix, CancellationToken ct)
+    {
+        var status = prefix + await ReadLineAsync(ct).ConfigureAwait(false);
         var fields = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         for (var i = 0; i < 40; i++)
         {
@@ -161,14 +208,14 @@ public sealed class Go2RtcAudio : IDisposable
             if (i == 39) throw new InvalidDataException("Invalid go2rtc response.");
         }
         if (!status.StartsWith("RTSP/1.0 200 ", StringComparison.Ordinal) ||
-            !int.TryParse(fields.GetValueOrDefault("CSeq"), out var responseSequence) || responseSequence != sequence)
-            throw new InvalidDataException("go2rtc could not open this camera’s audio.");
-        if (!fields.TryGetValue("Content-Length", out var contentLength)) return (fields, "");
+            !int.TryParse(fields.GetValueOrDefault("CSeq"), out var responseSequence))
+            throw new InvalidDataException("go2rtc rejected an audio request.");
+        if (!fields.TryGetValue("Content-Length", out var contentLength)) return (responseSequence, fields, "");
         if (!int.TryParse(contentLength, out var length) || length is < 0 or > 16384)
             throw new InvalidDataException("Invalid go2rtc response.");
         var bytes = new byte[length];
         await _input.ReadExactlyAsync(bytes, ct).ConfigureAwait(false);
-        return (fields, Encoding.ASCII.GetString(bytes));
+        return (responseSequence, fields, Encoding.ASCII.GetString(bytes));
     }
 
     private async Task<string> ReadLineAsync(CancellationToken ct)
@@ -196,5 +243,6 @@ public sealed class Go2RtcAudio : IDisposable
     {
         _input.Dispose();
         _client.Dispose();
+        _writes.Dispose();
     }
 }
