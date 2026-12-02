@@ -30,6 +30,8 @@ jobs:
           } else {
             ./tools/Get-ReleaseVersion.ps1
           }
+      - name: Verify embedded camera player
+        run: node --test tests/CameraBrowserPlayback.test.cjs
       - name: Test and publish
         shell: pwsh
         run: ./build.ps1

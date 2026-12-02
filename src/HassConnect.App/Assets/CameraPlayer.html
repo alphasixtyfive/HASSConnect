@@ -34,8 +34,6 @@
     }
     const hls = new Hls({
       lowLatencyMode: true,
-      // Use the playlist's hold-back so the server determines the safe live edge.
-      liveMaxLatencyDurationCount: 4,
       maxLiveSyncPlaybackRate: 1.1,
       maxBufferLength: 12,
       backBufferLength: 6,

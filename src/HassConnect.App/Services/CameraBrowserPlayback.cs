@@ -4,6 +4,7 @@ using System.Text.Json;
 using System.Threading.Channels;
 using HassConnect.HomeAssistant;
 using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.Web.WebView2.Core;
 using System.Text;
@@ -101,8 +102,8 @@ internal sealed class CameraBrowserPlayback(Border host) : IDisposable
             s_environment = CoreWebView2Environment.CreateWithOptionsAsync(null,
                 Path.Combine(UserDataDirectory.Path, "CameraBrowser"), null).AsTask();
         var environment = await s_environment.WaitAsync(ct);
-        var view = _view = new WebView2 { IsTabStop = false };
-        AutomationProperties.SetAccessibilityView(view, Microsoft.UI.Xaml.Automation.Peers.AccessibilityView.Raw);
+        var view = _view = new CameraVideoView { IsTabStop = false };
+        AutomationProperties.SetAccessibilityView(view, AccessibilityView.Raw);
         host.Child = view;
         _phase = "the browser control";
         await view.EnsureCoreWebView2Async(environment).AsTask(ct);
@@ -231,5 +232,11 @@ internal sealed class CameraBrowserPlayback(Border host) : IDisposable
         using var bytes = new MemoryStream();
         resource.CopyTo(bytes);
         return bytes.ToArray();
+    }
+
+    private sealed class CameraVideoView : WebView2
+    {
+        // Playback controls are native XAML siblings of the video surface.
+        protected override AutomationPeer OnCreateAutomationPeer() => new FrameworkElementAutomationPeer(this);
     }
 }
