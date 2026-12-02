@@ -10,8 +10,9 @@
 <script>
   const video = document.querySelector("video");
   const bridge = window.chrome.webview;
-  const frames = new MediaStream();
   const pending = [];
+  const frameTimeoutMs = 10_000;
+  let lastFrameAt, frameTimer;
   let peer, disconnect, reportedConnection = false;
   let messages = Promise.resolve();
   const post = (type, data = {}) => bridge.postMessage({ type, ...data });
@@ -25,7 +26,33 @@
   window.addEventListener("resize", fit);
   const fail = reason => post("failed", { reason });
   video.addEventListener("error", () => fail("The video element reported an error."));
-  video.requestVideoFrameCallback(() => post("playing"));
+
+  function checkFrames() {
+    if (document.hidden) return;
+    const remaining = frameTimeoutMs - (performance.now() - lastFrameAt);
+    if (remaining > 0) frameTimer = setTimeout(checkFrames, remaining);
+    else fail("The video stopped updating.");
+  }
+
+  function watchVisibleFrames() {
+    clearTimeout(frameTimer);
+    if (document.hidden || lastFrameAt === undefined) return;
+    lastFrameAt = performance.now();
+    frameTimer = setTimeout(checkFrames, frameTimeoutMs);
+  }
+
+  function framePresented(now) {
+    const firstFrame = lastFrameAt === undefined;
+    lastFrameAt = now;
+    if (firstFrame) {
+      post("playing");
+      watchVisibleFrames();
+    }
+    video.requestVideoFrameCallback(framePresented);
+  }
+
+  document.addEventListener("visibilitychange", watchVisibleFrames);
+  video.requestVideoFrameCallback(framePresented);
 
   function startHls(url) {
     if (!window.Hls?.isSupported()) {
@@ -51,6 +78,7 @@
   }
 
   async function start(config) {
+    const frames = new MediaStream();
     peer = new RTCPeerConnection({ bundlePolicy: "max-bundle", ...config.configuration });
     if (config.dataChannel) peer.createDataChannel(config.dataChannel);
     peer.addTransceiver("video", { direction: "recvonly" });

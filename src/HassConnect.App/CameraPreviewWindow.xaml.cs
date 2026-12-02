@@ -108,28 +108,30 @@ public sealed partial class CameraPreviewWindow : Window
         if (_request is not { } request) return;
         var attempt = _attempt = new();
         var token = attempt.Token;
+        var lowLatency = !_retried;
+        var nativeTimeout = lowLatency ? 15 : 12;
         _startedAt = Stopwatch.GetTimestamp();
-        SetStatus(_retried ? "Reconnecting…" : "Connecting…", busy: true);
+        SetStatus(lowLatency ? "Connecting…" : "Reconnecting…", busy: true);
 
         try
         {
-            if (!_retried)
+            if (lowLatency)
             {
-                await PlayBrowserAsync("WebRTC", (playback, live) =>
-                    playback.PlayWebRtcAsync(ct => _session.OpenCameraWebRtcAsync(request.EntityId, ct), live, token), token);
+                await PlayBrowserAsync("WebRTC", (playback, live, ct) =>
+                    playback.PlayWebRtcAsync(cameraToken => _session.OpenCameraWebRtcAsync(request.EntityId, cameraToken), live, ct), token);
             }
 
-            _playbackTimeout.Interval = TimeSpan.FromSeconds(_retried ? 12 : 15);
-            _playbackTimeout.Start();
+            StartPlaybackTimeout(nativeTimeout);
             var uri = await _session.GetCameraStreamAsync(request.EntityId, token);
             token.ThrowIfCancellationRequested();
-            if (!_retried)
+            if (lowLatency)
             {
+                // The browser has a first-frame deadline of its own.
                 _playbackTimeout.Stop();
-                await PlayBrowserAsync("LL-HLS", (playback, live) => playback.PlayHlsAsync(uri, live, token), token);
-                _playbackTimeout.Start();
+                await PlayBrowserAsync("LL-HLS", (playback, live, ct) => playback.PlayHlsAsync(uri, live, ct), token);
+                StartPlaybackTimeout(nativeTimeout);
             }
-            var playback = await CameraPlayback.OpenAsync(uri, lowLatency: !_retried, token);
+            var playback = await CameraPlayback.OpenAsync(uri, lowLatency, token);
             if (token.IsCancellationRequested)
             {
                 playback?.Dispose();
@@ -170,12 +172,13 @@ public sealed partial class CameraPreviewWindow : Window
         }
     }
 
-    private async Task PlayBrowserAsync(string transport, Func<CameraBrowserPlayback, Action, Task> play, CancellationToken ct)
+    private async Task PlayBrowserAsync(string transport,
+        Func<CameraBrowserPlayback, Action, CancellationToken, Task> play, CancellationToken ct)
     {
         using var playback = _browserPlayback = new CameraBrowserPlayback(BrowserVideoHost);
         try
         {
-            await play(playback, () => ReportPlaying(transport, Stopwatch.GetTimestamp()));
+            await play(playback, () => ReportPlaying(transport, Stopwatch.GetTimestamp()), ct);
         }
         catch (Exception ex) when (!ct.IsCancellationRequested)
         {
@@ -185,9 +188,7 @@ public sealed partial class CameraPreviewWindow : Window
         finally { if (ReferenceEquals(_browserPlayback, playback)) _browserPlayback = null; }
         ct.ThrowIfCancellationRequested();
         if (!_hasVideo) return;
-        CancelCameraAudio();
-        _useVideoAudio = false;
-        _hasVideo = false;
+        ClearLiveVideo();
         SetStatus("Reconnecting…", busy: true);
         _startedAt = Stopwatch.GetTimestamp();
     }
@@ -205,11 +206,16 @@ public sealed partial class CameraPreviewWindow : Window
             }
             else if (session.PlaybackState == MediaPlaybackState.Buffering && _hasVideo && !_playbackTimeout.IsRunning)
             {
-                _playbackTimeout.Interval = TimeSpan.FromSeconds(10);
-                _playbackTimeout.Start();
+                StartPlaybackTimeout(10);
                 SetStatus("Buffering…", busy: true);
             }
         });
+    }
+
+    private void StartPlaybackTimeout(int seconds)
+    {
+        _playbackTimeout.Interval = TimeSpan.FromSeconds(seconds);
+        _playbackTimeout.Start();
     }
 
     private void ReportPlaying(string transport, long observedAt)
@@ -351,13 +357,18 @@ public sealed partial class CameraPreviewWindow : Window
         Snapshot.Stretch = Snapshot.Source is BitmapImage image ? Fit(image.PixelWidth, image.PixelHeight) : Stretch.Uniform;
     }
 
-    private void StopPlayback()
+    private void ClearLiveVideo()
     {
         CancelCameraAudio();
         _useVideoAudio = false;
-        _playbackTimeout.Stop();
         _hasVideo = false;
         _isLive = false;
+    }
+
+    private void StopPlayback()
+    {
+        _playbackTimeout.Stop();
+        ClearLiveVideo();
         var attempt = _attempt;
         _attempt = null;
         attempt?.Cancel();

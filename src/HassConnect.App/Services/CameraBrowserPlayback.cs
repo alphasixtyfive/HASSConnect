@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
+using System.Text;
 using System.Text.Json;
 using System.Threading.Channels;
 using HassConnect.HomeAssistant;
@@ -7,7 +8,6 @@ using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.Web.WebView2.Core;
-using System.Text;
 
 namespace HassConnect.App.Services;
 
@@ -48,6 +48,7 @@ internal sealed class CameraBrowserPlayback(Border host) : IDisposable
             await first;
             if (first == stream) return;
 
+            ct.ThrowIfCancellationRequested();
             AppLog.Write($"Camera {transport} timing", string.Join(", ", _startup));
             live();
 
@@ -66,6 +67,7 @@ internal sealed class CameraBrowserPlayback(Border host) : IDisposable
     private async Task RunWebRtcAsync(Func<CancellationToken, Task<CameraWebRtcSignaling?>> connect, CancellationToken ct)
     {
         await using var signaling = await connect(ct);
+        ct.ThrowIfCancellationRequested();
         if (signaling is null) return;
         Mark("home_assistant");
 
@@ -74,10 +76,12 @@ internal sealed class CameraBrowserPlayback(Border host) : IDisposable
         core.PostWebMessageAsJson(JsonSerializer.Serialize(new { type = "start", config = signaling.Configuration }));
 
         var offer = await _offer.Task.WaitAsync(ct);
+        ct.ThrowIfCancellationRequested();
         Mark("offer");
         _phase = "the remote answer";
         await signaling.RunAsync(offer, _candidates.Reader, signal =>
         {
+            ct.ThrowIfCancellationRequested();
             if (signal.GetProperty("type").GetString() == "answer")
             {
                 Mark("answer");
@@ -102,6 +106,7 @@ internal sealed class CameraBrowserPlayback(Border host) : IDisposable
             s_environment = CoreWebView2Environment.CreateWithOptionsAsync(null,
                 Path.Combine(UserDataDirectory.Path, "CameraBrowser"), null).AsTask();
         var environment = await s_environment.WaitAsync(ct);
+        ct.ThrowIfCancellationRequested();
         var view = _view = new CameraVideoView { IsTabStop = false };
         AutomationProperties.SetAccessibilityView(view, AccessibilityView.Raw);
         host.Child = view;
@@ -132,6 +137,7 @@ internal sealed class CameraBrowserPlayback(Border host) : IDisposable
         if (page is null) core.NavigateToString(PlayerPage.Value);
         else core.Navigate(page.AbsoluteUri);
         await _pageReady.Task.WaitAsync(ct);
+        ct.ThrowIfCancellationRequested();
         Mark("browser");
         return core;
     }
