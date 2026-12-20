@@ -96,7 +96,7 @@ public sealed partial class UpdateSettingsView : UserControl
                 if (DownloadProgress.Visibility != Visibility.Visible) return;
                 DownloadProgress.IsIndeterminate = false;
                 DownloadProgress.Value = value.BytesReceived * 100d / value.TotalBytes;
-                SetStatus($"Downloading version {package.Version} · {DownloadProgress.Value:0}%");
+                SetStatus($"Downloading version {package.Version} ({DownloadProgress.Value:0}%)");
             });
             var downloaded = await new UpdateInstaller(Client).DownloadAsync(
                 package,

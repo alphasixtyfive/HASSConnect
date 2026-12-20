@@ -156,10 +156,10 @@ public sealed partial class SensorSettingsView : UserControl
         var free = spec.Sensors.Single(sensor => sensor.Unit == "GB");
         var usageReady = TryNumber(values, usage.Id, out var usageValue);
         var freeReady = TryNumber(values, free.Id, out var freeValue);
-        var value = usageReady && freeReady ? $"{usageValue:0.#}% used · {freeValue:0.0} GB free" :
+        var value = usageReady && freeReady ? $"{usageValue:0.#}% used, {freeValue:0.0} GB free" :
             usageReady ? $"{usageValue:0.#}% used" : freeReady ? $"{freeValue:0.0} GB free" :
             values.ContainsKey(usage.Id) || values.ContainsKey(free.Id) ? "Unavailable" : "Waiting…";
-        return enabled == spec.Sensors.Count ? value : $"{value} · {enabled} of 2 enabled";
+        return enabled == spec.Sensors.Count ? value : $"{value} ({enabled} of 2 enabled)";
     }
 
     private static bool TryNumber(IReadOnlyDictionary<string, object?> values, string id, out double value)

@@ -14,6 +14,13 @@ public sealed record QuickActionDefinition(string EntityId, string Label, string
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? CameraEntityId { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? RequireConfirmation { get; init; }
+
+    [JsonIgnore]
+    public bool ShouldConfirm => CameraEntityId is not null &&
+        (RequireConfirmation ?? QuickActionPolicy.DefaultConfirmation(EntityId));
 }
 
 public sealed record QuickActionEntity(string EntityId, string Name, string Icon, string State,
@@ -95,11 +102,10 @@ public static partial class QuickActionPolicy
     private static readonly IReadOnlyList<string> NoOperations = Array.Empty<string>();
 
     public static QuickActionDefinition Create(string? entityId, string? label, string? icon, string? operation,
-        QuickActionSize size = QuickActionSize.Auto, string? cameraEntityId = null)
+        QuickActionSize size = QuickActionSize.Auto, string? cameraEntityId = null, bool? requireConfirmation = null)
     {
         var id = entityId?.Trim() ?? "";
-        var operations = AllowedOperations(id);
-        if (!EntityIdPattern().IsMatch(id) || operations.Count == 0)
+        if (!IsSupportedEntityId(id))
             throw new ArgumentException("Choose a supported Home Assistant entity.", nameof(entityId));
 
         var name = label?.Trim().Normalize(NormalizationForm.FormC) ?? "";
@@ -111,7 +117,7 @@ public static partial class QuickActionPolicy
             throw new ArgumentException("Choose an icon.", nameof(icon));
 
         var selectedOperation = operation?.Trim() ?? "";
-        if (!operations.Contains(selectedOperation, StringComparer.Ordinal))
+        if (!AllowedOperations(id).Contains(selectedOperation, StringComparer.Ordinal))
             throw new ArgumentException("Choose an action supported by this entity.", nameof(operation));
         if (!Enum.IsDefined(size))
             throw new ArgumentException("Choose a supported tile size.", nameof(size));
@@ -119,7 +125,13 @@ public static partial class QuickActionPolicy
         if (cameraEntityId is not null && (!CameraEntityId.IsValid(cameraEntityId) || !CanShowOnCamera(selectedOperation)))
             throw new ArgumentException("Choose a camera for a button action.", nameof(cameraEntityId));
 
-        return new(id, name, selectedIcon, selectedOperation) { Size = size, CameraEntityId = cameraEntityId };
+        return new(id, name, selectedIcon, selectedOperation)
+        {
+            Size = size,
+            CameraEntityId = cameraEntityId,
+            RequireConfirmation = cameraEntityId is null || requireConfirmation == DefaultConfirmation(id)
+                ? null : requireConfirmation
+        };
     }
 
     public static IReadOnlyList<QuickActionDefinition> ValidateCollection(IEnumerable<QuickActionDefinition>? actions)
@@ -135,7 +147,11 @@ public static partial class QuickActionPolicy
             if (action is null)
                 throw new InvalidDataException("Quick action configuration contains an empty entry.");
             QuickActionDefinition validated;
-            try { validated = Create(action.EntityId, action.Label, action.Icon, action.Operation, action.Size, action.CameraEntityId); }
+            try
+            {
+                validated = Create(action.EntityId, action.Label, action.Icon, action.Operation, action.Size,
+                    action.CameraEntityId, action.RequireConfirmation);
+            }
             catch (ArgumentException exception)
             {
                 throw new InvalidDataException($"Quick action configuration is invalid: {exception.Message}", exception);
@@ -149,10 +165,15 @@ public static partial class QuickActionPolicy
 
     public static bool IsLevel(string operation) => operation is Brightness or Volume;
 
+    public static bool IsSupportedEntityId(string? entityId) =>
+        entityId is not null && EntityIdPattern().IsMatch(entityId) && AllowedOperations(entityId).Count != 0;
+
     public static bool OpensPopup(string? operation) => operation is ViewCamera or OpenMediaPlayer;
 
     public static bool CanShowOnCamera(string? operation) =>
         operation is not null && !OpensPopup(operation) && !IsLevel(operation);
+
+    public static bool DefaultConfirmation(string? entityId) => Domain(entityId) == "cover";
 
     public static string? ResolveCameraCoverOperation(QuickActionDefinition action, QuickActionState? reading,
         bool hasSeparateCloseAction)

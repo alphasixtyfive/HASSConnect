@@ -28,7 +28,11 @@ The app uses shared .NET and Windows App SDK runtimes. Setup installs these depe
 
 The initial window is 800 × 840 DIPs, capped to the available desktop work area. The window keeps a minimum client area of 720 × 440 DIPs and caps the settings column at 960 DIPs. Shorter windows scroll vertically; maximizing retains the same title and control alignment.
 
-The reporting session serializes connection and sensor changes. It reuses a stable device identity, reads Home Assistant's enabled states before publishing, backs off on temporary failures, and stops retrying a removed registration until Connect is explicitly pressed. Disabled sensors are not polled.
+The reporting session takes a snapshot under the settings lock, releases it
+while contacting Home Assistant and reacquires it before applying the result.
+Changing the pairing or sensor choices cancels the old report. The app backs
+off on temporary failures and stops retrying a removed registration until you
+press Connect. Disabled sensors are not polled.
 
 Local sensor changes are saved before network work, including while paused or offline.
 Pending choices survive restarts and take precedence until registered successfully;
@@ -55,6 +59,20 @@ After publishing, run the native Windows checks without touching the running app
 ```powershell
 powershell.exe -NoProfile -File tests/UiSmoke.ps1 -AppPath artifacts/app/HassConnect.App.exe
 ```
+
+For the native gate, sensor, artwork and editor checks, build a second copy
+with the loopback fixture. Use a separate build directory so test code never
+enters the shipping package. Run in PowerShell with the pinned SDK on PATH.
+
+```powershell
+dotnet publish src/HassConnect.App -c Release --self-contained false -p:UiSmokeFixtures=true --artifacts-path artifacts/testbuild -o artifacts/fixture
+Copy-Item artifacts/fixture/HassConnect.App.pri artifacts/fixture/resources.pri -Force
+powershell.exe -NoProfile -File tests/UiSmoke.ps1 -AppPath artifacts/app/HassConnect.App.exe -FixturePath artifacts/fixture/HassConnect.App.exe
+```
+
+The fixture uses a fresh disposable profile, synthetic data and a loopback
+server. It exercises the native controls with simulated video and gate state.
+Never package the fixture directory.
 
 The script creates a fresh test profile under `artifacts/ui-smoke`, injects a denied
 settings write, verifies retry and offline preferences, and captures the command editor

@@ -17,6 +17,7 @@ public sealed partial class CameraPreviewWindow : Window
 {
     private readonly SensorSession _session;
     private readonly DispatcherQueueTimer _playbackTimeout;
+    private readonly DispatcherQueueTimer _autoClose;
     private CameraOpenRequest? _request;
     private CameraPlayback? _playback;
     private CameraBrowserPlayback? _browserPlayback;
@@ -35,12 +36,21 @@ public sealed partial class CameraPreviewWindow : Window
         _playbackTimeout.IsRepeating = false;
         _playbackTimeout.Tick += (_, _) => RecoverPlayback("Connection timed out");
 
+        _autoClose = DispatcherQueue.CreateTimer();
+        _autoClose.IsRepeating = false;
+        _autoClose.Tick += (_, _) =>
+        {
+            if (MicrophoneInUse || _cameraActionBusy) _autoClose.Start();
+            else Close();
+        };
+
         SetTheme(theme);
         Surface.ActualThemeChanged += (_, _) => WindowTitleBar.Apply(this, Surface.ActualTheme);
         PopupTaskbarIcon.Apply(this, "camera", "HassConnect.Camera");
         Surface.Loaded += Surface_Loaded;
         Closed += (_, _) =>
         {
+            _autoClose.Stop();
             _request = null;
             StopCameraActions();
             StopPlayback();
@@ -68,15 +78,25 @@ public sealed partial class CameraPreviewWindow : Window
 
     internal void OpenCamera(CameraOpenRequest request)
     {
-        // Repeated alerts for the current camera keep its video and microphone state.
         var switchingCamera = _attempt is null || _request?.EntityId != request.EntityId;
+        // A repeat alert must not put a manually opened stream on a timer.
+        if (!switchingCamera && request.Automatic && _request?.Automatic == false) return;
+
+        _autoClose.Stop();
+        if (request.Automatic && request.AutoCloseAfter is { } timeout)
+        {
+            _autoClose.Interval = timeout;
+            _autoClose.Start();
+        }
+
+        _request = request;
         if (switchingCamera)
         {
             _cameraActionDialog?.Hide();
             CameraActionFeedback.IsOpen = false;
             StopPlayback();
             ClearSnapshot();
-            _request = request;
+            if (request.StartMuted) _soundEnabled = false;
             Title = string.IsNullOrWhiteSpace(request.Title) ? request.EntityId : request.Title;
             _retried = false;
         }

@@ -108,7 +108,10 @@ public sealed partial class MainWindow : Window
             UpdateWindowMinimumSize();
             await LoadDashboardsAsync(showErrors: false);
         };
+        InitializeSmokeChecks();
     }
+
+    partial void InitializeSmokeChecks();
 
     internal void ShowWindow()
     {
@@ -116,6 +119,7 @@ public sealed partial class MainWindow : Window
         _quickAccessWindow?.Hide();
         Activate();
         AppWindow.Show();
+        Refresh();
         WindowActivation.RestoreAndActivate(_windowHandle);
     }
 
@@ -157,7 +161,15 @@ public sealed partial class MainWindow : Window
 
     private void Refresh()
     {
-        if (_session is null) return;
+        if (_quitting || _session is null) return;
+        _cameraPreview?.RefreshCameraActions();
+        if (_mediaPlayer is not null && !ReferenceEquals(_mediaPlayerConnection, _session.MediaConnectionIdentity))
+            _mediaPlayer.Close();
+        _tray.CanOpenHomeAssistant = !string.IsNullOrWhiteSpace(_session.Settings.ServerUrl);
+        _tray.SetStatus(_session.Connected && _session.Paused ? "Connected, sensors disabled" : _session.Status);
+
+        // The tray and live windows stay active while Settings is hidden.
+        if (!_loading && !AppWindow.IsVisible) return;
         var status = _session.Connected ? "Connected" : _session.Status;
         ConnectionStatus.Text = SettingsConnectionStatus.Text = status;
         SidebarDeviceName.Text = _session.Settings.DeviceName;
@@ -171,7 +183,7 @@ public sealed partial class MainWindow : Window
         };
         SidebarStatusDot.Style = SettingsStatusDot.Style = (Style)Root.Resources[styleName];
         AutomationProperties.SetName(StatusIdentity, $"{_session.Settings.DeviceName}. {status}");
-        ToolTipService.SetToolTip(StatusIdentity, $"{_session.Settings.DeviceName} · {status}");
+        ToolTipService.SetToolTip(StatusIdentity, $"{_session.Settings.DeviceName}, {status}");
         var messagesUnavailable = _session.Connected &&
             (_session.Settings.NotificationsEnabled || _session.Settings.PcControlEnabled) && !_session.RemoteMessagesConnected;
         ConnectionDetail.Text = messagesUnavailable ? _session.RemoteMessageStatus : _session.Detail;
@@ -180,7 +192,7 @@ public sealed partial class MainWindow : Window
         SensorsPage.Update(_session.Settings, _session.Values);
         SensorsPage.SetFreshness(_session.Paused ? "Reporting paused" :
             !_session.Connected ? _session.LastReported is { } previous
-                ? $"Offline · last updated {previous:HH:mm}" : "Connect to Home Assistant in Settings." :
+                ? $"Offline, last updated {previous:HH:mm}" : "Connect to Home Assistant in Settings." :
             _session.LastReported is { } reported ? $"Updated {reported:HH:mm}" : null);
         ResetConnectionButton.Visibility = string.IsNullOrWhiteSpace(_session.Settings.ServerUrl) ? Visibility.Collapsed : Visibility.Visible;
         ResetConnectionButton.IsEnabled = !_connecting;
@@ -189,12 +201,7 @@ public sealed partial class MainWindow : Window
         ControlsPage.Update(_session.Settings, _session.IsRegistered,
             _session.RemoteMessagesConnected, _session.RemoteMessageStatus);
         QuickAccessPage.Update(_session.Settings, _session.IsRegistered);
-        _cameraPreview?.RefreshCameraActions();
-        if (_mediaPlayer is not null && !ReferenceEquals(_mediaPlayerConnection, _session.MediaConnectionIdentity))
-            _mediaPlayer.Close();
         RefreshConnectionAction();
-        _tray.CanOpenHomeAssistant = !string.IsNullOrWhiteSpace(_session.Settings.ServerUrl);
-        _tray.SetStatus(_session.Connected && _session.Paused ? "Connected · sensors disabled" : _session.Status);
     }
 
     private void Nav_Click(object sender, RoutedEventArgs args)

@@ -1,6 +1,4 @@
 using System.Globalization;
-using System.Net;
-using System.Net.Http.Json;
 using System.Text.Json;
 using HassConnect.Core;
 
@@ -13,12 +11,8 @@ public sealed partial class HaClient
     public async Task<MediaPlayerState?> GetMediaPlayerStateAsync(string entityId, CancellationToken ct)
     {
         ValidateMediaPlayerId(entityId);
-        using var request = Authorized(HttpMethod.Get, $"api/states/{entityId}");
-        using var response = await _http.SendAsync(request, ct).ConfigureAwait(false);
-        if (response.StatusCode == HttpStatusCode.NotFound) return null;
-        response.EnsureSuccessStatusCode();
-        var item = await response.Content.ReadFromJsonAsync<JsonElement>(ct).ConfigureAwait(false);
-        return ReadMediaPlayerState(entityId, item);
+        var item = await ReadEntityAsync(entityId, ct).ConfigureAwait(false);
+        return item is { } entity ? ReadMediaPlayerState(entityId, entity) : null;
     }
 
     public Task InvokeMediaPlayerAsync(string entityId, MediaPlayerCommand command, CancellationToken ct)

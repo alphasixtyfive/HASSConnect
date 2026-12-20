@@ -50,11 +50,13 @@ public sealed class NotificationMessageTests
     }
 
     [Fact]
-    public void IgnoresBlankBodyUrl()
+    public void IgnoresBlankBodyUrlAndImage()
     {
-        using var json = JsonDocument.Parse("""{"message":"Hello","data":{"url":"  "}}""");
+        using var json = JsonDocument.Parse("""{"message":"Hello","data":{"url":"  ","image":""}}""");
 
-        Assert.Null(NotificationMessage.Parse(json.RootElement).Url);
+        var message = NotificationMessage.Parse(json.RootElement);
+        Assert.Null(message.Url);
+        Assert.Null(message.Image);
     }
 
     [Theory]
@@ -74,8 +76,33 @@ public sealed class NotificationMessageTests
 
         Assert.Equal(expectedCamera, message.Camera);
         Assert.Equal(expectedPopup, message.CameraPopup);
+        Assert.False(message.CameraMuted);
+        Assert.Null(message.CameraTimeout);
         Assert.Equal("/local/door.jpg", message.Image);
         Assert.Equal("/dashboard-intercom/front-door", message.Url);
+    }
+
+    [Theory]
+    [InlineData("true", "true", "30", true, 30)]
+    [InlineData("true", "false", "1", false, 1)]
+    [InlineData("true", "\"true\"", "3600", false, 3600)]
+    [InlineData("false", "true", "30", false, null)]
+    [InlineData("true", "true", "0", true, null)]
+    [InlineData("true", "true", "-5", true, null)]
+    [InlineData("true", "true", "3601", true, null)]
+    [InlineData("true", "true", "1.5", true, null)]
+    [InlineData("true", "true", "\"30\"", true, null)]
+    public void ReadsMuteAndBoundedTimeoutOnlyForAutomaticCameraPopups(string popup, string muted,
+        string timeout, bool expectedMuted, int? expectedSeconds)
+    {
+        using var json = JsonDocument.Parse($$"""
+            {"message":"Visitor","data":{"camera_entity_id":"camera.front_gate","camera_popup":{{popup}},
+             "camera_muted":{{muted}},"camera_timeout_seconds":{{timeout}}} }
+            """);
+        var message = NotificationMessage.Parse(json.RootElement);
+
+        Assert.Equal(expectedMuted, message.CameraMuted);
+        Assert.Equal(expectedSeconds, message.CameraTimeout?.TotalSeconds);
     }
 
     [Fact]

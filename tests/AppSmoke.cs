@@ -1,0 +1,271 @@
+// Compiled only for the disposable Windows UI test build.
+using System.Diagnostics;
+using System.Net;
+using System.Net.Sockets;
+using System.Text;
+using System.Text.Json;
+using HassConnect.App.Services;
+using HassConnect.App.Views;
+using HassConnect.Core;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation.Peers;
+using Microsoft.UI.Xaml.Automation.Provider;
+using Microsoft.UI.Xaml.Controls;
+
+namespace HassConnect.App;
+
+public sealed partial class MainWindow
+{
+    partial void InitializeSmokeChecks()
+    {
+        if (!UserDataDirectory.IsIsolated || _session is not { IsRegistered: false } session)
+            throw new InvalidOperationException("Use an empty test profile.");
+        Root.Loaded += async (_, _) =>
+        {
+            var log = new StringBuilder();
+            try
+            {
+                using var home = new TestHome();
+                await session.ConnectAsync(home.Address, "UI fixture", "test-only");
+                await home.ConfigStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+                var watch = Stopwatch.StartNew();
+                var save = session.SetEnabledAsync("cpu_usage", true);
+                await Task.WhenAny(save, Task.Delay(750));
+                var savedDuringReport = save.IsCompletedSuccessfully;
+                home.ReleaseConfig.TrySetResult();
+                await save;
+                log.AppendLine($"Saved sensor choice in {watch.ElapsedMilliseconds} ms, before response: {savedDuringReport}");
+                await WaitUntilAsync(() => session.LastReported is not null);
+                Check(session.Settings.EnabledSensors.Contains("cpu_usage"), "A late report reverted the local choice.");
+
+                var loader = new MediaArtworkLoader(session);
+                var album = Enumerable.Range(0, 100).Select(i =>
+                    loader.LoadAsync($"/art/{i / 5}", 96, CancellationToken.None)).ToArray();
+                var images = await Task.WhenAll(album);
+                Check(images.All(image => image is not null), "Missing album art.");
+                log.AppendLine($"100 rows, 20 covers, {home.Downloads} HTTP requests");
+                Check(savedDuringReport, "Reporting delayed settings.");
+                Check(home.Downloads == 20, "Duplicate downloads.");
+
+                using var row = new CancellationTokenSource();
+                var first = loader.LoadAsync("/art/shared", 96, row.Token);
+                var second = loader.LoadAsync("/art/shared", 96, CancellationToken.None);
+                row.Cancel();
+                try { await first; throw new InvalidOperationException("Recycled row was retained."); }
+                catch (OperationCanceledException) when (row.IsCancellationRequested) { }
+                Check(await second is not null && home.Downloads == 21, "A recycled row broke a shared load.");
+
+                var camera = QuickActionPolicy.Create("camera.entry", "Entry", null, QuickActionPolicy.ViewCamera);
+                await session.SaveQuickActionAsync(camera, null);
+                await session.SaveQuickActionAsync(QuickActionPolicy.Create("cover.entry", "Open gate", null,
+                    QuickActionPolicy.OpenCover, cameraEntityId: camera.EntityId, requireConfirmation: false), null);
+                await new CameraPreviewWindow(session, ElementTheme.Default).CheckCameraAsync(home);
+                log.AppendLine("Gate clicks, direction recheck and manual view passed");
+                await CheckEditorAsync(session, home, camera);
+                log.AppendLine("Switching entities, cancelling search and offline save passed");
+
+                home.HoldNextConfig();
+                await session.SetEnabledAsync("cpu_usage", false);
+                await home.ConfigStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+                await session.ResetConnectionAsync().WaitAsync(TimeSpan.FromSeconds(2));
+                home.ReleaseConfig.TrySetResult();
+                await Task.Delay(200);
+                Check(session.State == SessionState.Disconnected && session.LastReported is null,
+                    "A report from the old connection changed the reset session.");
+                log.AppendLine("All fixture checks passed");
+            }
+            catch (Exception ex) { log.AppendLine(ex.ToString()); }
+            finally
+            {
+                File.WriteAllText(Path.Combine(UserDataDirectory.Path, "checks.txt"), log.ToString());
+                await QuitAsync();
+            }
+        };
+    }
+
+    private async Task CheckEditorAsync(SensorSession session, TestHome home, QuickActionDefinition camera)
+    {
+        var editor = new QuickActionEditor(session) { XamlRoot = Root.XamlRoot };
+        var editing = editor.EditAsync(1, camera);
+        var entities = (ListView)editor.FindName("QuickEntityList");
+        await WaitUntilAsync(() => entities.SelectedItem is QuickEntityChoice);
+        var confirm = (SettingsRow)editor.FindName("RequireConfirmationRow");
+        Check(!confirm.IsOn, "Editor lost the saved gate setting.");
+        var search = (TextBox)editor.FindName("QuickEntitySearch");
+        search.Text = "blinds";
+        await WaitUntilAsync(() => entities.Items.Count == 1 && ((QuickEntityChoice)entities.Items[0]).EntityId == "cover.blinds");
+        entities.SelectedIndex = 0;
+        Check(confirm.IsOn, "New cover inherited one click from the previous entity.");
+        search.Text = "cancel this search";
+        editor.Hide();
+        await editing;
+        await Task.Delay(250);
+        Check(session.Settings.QuickActions[1].EntityId == "cover.entry", "Cancel committed the new selection.");
+
+        home.DiscoveryOffline = true;
+        editor = new QuickActionEditor(session) { XamlRoot = Root.XamlRoot };
+        editing = editor.EditAsync(1, camera);
+        var status = (TextBlock)editor.FindName("QuickEntityStatus");
+        await WaitUntilAsync(() => status.Text.Contains("unavailable", StringComparison.OrdinalIgnoreCase));
+        ((TextBox)editor.FindName("QuickActionLabelBox")).Text = "Open entry";
+        Click((Button)editor.FindName("SaveQuickActionButton"));
+        await editing.WaitAsync(TimeSpan.FromSeconds(5));
+        Check(session.Settings.QuickActions[1] is { Label: "Open entry", ShouldConfirm: false },
+            "Offline save lost the action or its confirmation choice.");
+    }
+
+    internal static void Click(Button button) =>
+        ((IInvokeProvider)new ButtonAutomationPeer(button).GetPattern(PatternInterface.Invoke)).Invoke();
+
+    internal static void Check(bool condition, string message)
+    {
+        if (!condition) throw new InvalidOperationException(message);
+    }
+
+    internal static async Task WaitUntilAsync(Func<bool> ready)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(6));
+        while (!ready()) await Task.Delay(25, timeout.Token);
+    }
+}
+
+public sealed partial class CameraPreviewWindow
+{
+    internal async Task CheckCameraAsync(TestHome home)
+    {
+        // Supply a live surface without starting WebRTC or opening any audio device.
+        _request = new("camera.entry", "Simulated entry");
+        _attempt = new();
+        _soundEnabled = false;
+        var closed = false;
+        Closed += (_, _) => closed = true;
+        try
+        {
+            OpenCamera(_request);
+            SetStatus("Live", live: true);
+            await MainWindow.WaitUntilAsync(() => _cameraActionControls.Count == 1 && _cameraActionControls[0].Control.IsEnabled);
+            var button = (Button)_cameraActionControls[0].Control;
+            MainWindow.Click(button);
+            if (button.IsEnabled) MainWindow.Click(button);
+            await MainWindow.WaitUntilAsync(() => home.Writes == 1 && !_cameraActionBusy);
+            MainWindow.Check(home.LastOperation == "open_cover" && !CameraActionFeedback.IsOpen, "Unexpected action or banner.");
+            await MainWindow.WaitUntilAsync(() => button.IsEnabled);
+            MainWindow.Check(home.Writes == 1, "Double click sent two commands.");
+            home.GateState = "open";
+            MainWindow.Click(button);
+            await MainWindow.WaitUntilAsync(() => CameraActionFeedback.IsOpen);
+            MainWindow.Check(home.Writes == 1 && _coverStates["cover.entry"]?.State == "open", "Stale direction sent a command.");
+            var alert = new CameraOpenRequest("camera.entry", Automatic: true, StartMuted: true,
+                AutoCloseAfter: TimeSpan.FromMilliseconds(150));
+            OpenCamera(alert);
+            OpenCamera(alert);
+            await Task.Delay(350);
+            MainWindow.Check(!closed && !_autoClose.IsRunning && _request?.Automatic == false, "Alert replaced the manual view.");
+        }
+        finally { if (!closed) Close(); }
+    }
+}
+
+internal sealed class TestHome : IDisposable
+{
+    private readonly HttpListener _listener = new();
+    private readonly byte[] _art = File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Assets", "hass-connect.png"));
+    private bool _enabled;
+    public string Address { get; }
+    public int Downloads { get; private set; }
+    public TaskCompletionSource ConfigStarted { get; private set; } = new();
+    public TaskCompletionSource ReleaseConfig { get; private set; } = new();
+    public string GateState { get; set; } = "closed";
+    public int Writes { get; private set; }
+    public string? LastOperation { get; private set; }
+    public bool DiscoveryOffline { get; set; }
+
+    public void HoldNextConfig()
+    {
+        ConfigStarted = new();
+        ReleaseConfig = new();
+    }
+
+    public TestHome()
+    {
+        using var socket = new TcpListener(IPAddress.Loopback, 0);
+        socket.Start();
+        Address = $"http://127.0.0.1:{((IPEndPoint)socket.LocalEndpoint).Port}/";
+        socket.Stop();
+        _listener.Prefixes.Add(Address);
+        _listener.Start();
+        _ = ListenAsync();
+    }
+
+    private async Task ListenAsync()
+    {
+        try
+        {
+            while (_listener.IsListening)
+                _ = RespondAsync(await _listener.GetContextAsync());
+        }
+        catch (Exception) when (!_listener.IsListening) { }
+    }
+
+    private async Task RespondAsync(HttpListenerContext context)
+    {
+        using var response = context.Response;
+        try
+        {
+            var path = context.Request.Url!.AbsolutePath;
+            if (path.StartsWith("/art/", StringComparison.Ordinal))
+            {
+                Downloads++;
+                await Task.Delay(35);
+                response.ContentType = "image/png";
+                await response.OutputStream.WriteAsync(_art);
+                return;
+            }
+            var body = await new StreamReader(context.Request.InputStream).ReadToEndAsync();
+            if (path == "/api/states" && DiscoveryOffline) { response.StatusCode = 503; return; }
+            if (path.StartsWith("/api/services/cover/", StringComparison.Ordinal))
+            {
+                Writes++;
+                LastOperation = path.Split('/')[^1];
+                await Task.Delay(100);
+                return;
+            }
+            object Cover(string id) => new { entity_id = id, state = GateState,
+                attributes = new { supported_features = 3, device_class = "gate" } };
+            object result = path switch
+            {
+                "/api/config" => new { components = new[] { "mobile_app" } },
+                "/api/mobile_app/registrations" => new { webhook_id = "fixture" },
+                "/api/webhook/fixture" => await WebhookAsync(body),
+                "/api/states/cover.entry" => Cover("cover.entry"),
+                "/api/states" => new[] { Cover("cover.entry"), Cover("cover.blinds") },
+                _ => throw new InvalidDataException(path)
+            };
+            response.ContentType = "application/json";
+            await response.OutputStream.WriteAsync(JsonSerializer.SerializeToUtf8Bytes(result));
+        }
+        catch (Exception ex) when (ex is HttpListenerException or ObjectDisposedException) { }
+    }
+
+    private async Task<object> WebhookAsync(string body)
+    {
+        using var message = JsonDocument.Parse(body);
+        var root = message.RootElement;
+        switch (root.GetProperty("type").GetString())
+        {
+            case "get_config":
+                var disabled = !_enabled;
+                ConfigStarted.TrySetResult();
+                await ReleaseConfig.Task;
+                return new { entities = new { cpu_usage = new { disabled } } };
+            case "register_sensor":
+                _enabled = !root.GetProperty("data").GetProperty("disabled").GetBoolean();
+                break;
+            case "update_sensor_states":
+                return new { cpu_usage = new { success = true } };
+        }
+        return new { };
+    }
+
+    public void Dispose() => _listener.Close();
+}

@@ -120,9 +120,9 @@ public sealed partial class CameraPreviewWindow
         _browserPlayback?.SetMuted(!(_soundEnabled && _useVideoAudio));
         if (_isLive) UpdateStatusText(_microphone switch
         {
-            MicrophoneState.Connecting => "Live · Connecting mic…",
-            MicrophoneState.On => "Live · Mic on",
-            MicrophoneState.Unavailable => "Live · Mic unavailable",
+            MicrophoneState.Connecting => "Live, connecting mic…",
+            MicrophoneState.On => "Live, mic on",
+            MicrophoneState.Unavailable => "Live, mic unavailable",
             _ => "Live"
         });
     }

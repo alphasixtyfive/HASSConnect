@@ -1,6 +1,7 @@
 param(
     [string]$AppPath = 'artifacts/app/HassConnect.App.exe',
-    [string]$OutputDirectory = 'artifacts/ui-smoke'
+    [string]$OutputDirectory = 'artifacts/ui-smoke',
+    [string]$FixturePath
 )
 
 # Run with Windows PowerShell for the Windows UI Automation assemblies.
@@ -177,4 +178,22 @@ finally {
         if (-not $appProcess.HasExited) { Stop-Process -Id $appProcess.Id }
     }
     $env:HASSCONNECT_TEST_PROFILE = $previousProfile
+}
+
+if ($FixturePath) {
+    $isolated = Join-Path $output ('fixture-' + [Guid]::NewGuid().ToString('N'))
+    [IO.Directory]::CreateDirectory($isolated) | Out-Null
+    $fixture = $null
+    try {
+        $env:HASSCONNECT_TEST_PROFILE = $isolated
+        $fixture = Start-Process -FilePath (Join-Path $workspace $FixturePath) -WindowStyle Hidden -PassThru
+        if (!$fixture.WaitForExit(60000)) { throw 'Native fixture timed out.' }
+        $report = Get-Content -LiteralPath (Join-Path $isolated 'checks.txt') -Raw
+        Write-Host $report
+        if ($fixture.ExitCode -ne 0 -or $report -notmatch 'All fixture checks passed') { throw 'Native fixture failed.' }
+    }
+    finally {
+        if ($fixture -and !$fixture.HasExited) { Stop-Process -Id $fixture.Id }
+        $env:HASSCONNECT_TEST_PROFILE = $previousProfile
+    }
 }

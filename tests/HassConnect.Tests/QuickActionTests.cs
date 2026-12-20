@@ -170,37 +170,56 @@ public sealed class QuickActionTests
         var requests = 0;
         using var handler = new Handler(request =>
         {
-            requests++;
+            Interlocked.Increment(ref requests);
             Assert.Equal(HttpMethod.Get, request.Method);
-            Assert.Equal("/api/states", request.RequestUri?.AbsolutePath);
-            return Task.FromResult(Response("""
-                [
-                  {"entity_id":"sensor.temperature","state":"19"},
-                  {"entity_id":"light.desk","state":"on","attributes":{"friendly_name":"Desk"}},
-                  null,
-                  {"entity_id":"switch.missing","attributes":{}},
-                  {"entity_id":"switch.missing","state":"off"},
-                  {"entity_id":"cover.gate","state":"closed"},
-                  {"entity_id":"light.other","state":"off"}
-                ]
-                """));
+            return Task.FromResult(request.RequestUri?.AbsolutePath switch
+            {
+                "/api/states/light.desk" => Response("""{"entity_id":"light.desk","state":"on"}"""),
+                "/api/states/cover.gate" => Response("""{"entity_id":"cover.gate","state":"closed"}"""),
+                "/api/states/switch.missing" => new HttpResponseMessage(HttpStatusCode.NotFound),
+                _ => throw new InvalidOperationException("Unexpected entity request.")
+            });
         });
         using var client = new HaClient(new Uri("https://ha.example/"), "test-only", handler);
 
         var states = await client.GetQuickActionStatesAsync(
-            ["light.desk", "cover.gate", "switch.missing"], CancellationToken.None);
+            ["light.desk", "cover.gate", "switch.missing", "light.desk"], CancellationToken.None);
 
-        Assert.Equal(1, requests);
-        Assert.Equal(3, states.Count);
+        Assert.Equal(3, requests);
+        Assert.Equal(2, states.Count);
         Assert.Equal("on", states["light.desk"].State);
         Assert.Equal("closed", states["cover.gate"].State);
-        Assert.Equal("off", states["switch.missing"].State);
+        Assert.DoesNotContain("switch.missing", states.Keys);
+    }
+
+    [Fact]
+    public async Task FullTrayBoundsConcurrentRequestsOnASlowConnection()
+    {
+        var active = 0;
+        var peak = 0;
+        var sync = new object();
+        using var handler = new Handler(async request =>
+        {
+            var id = request.RequestUri!.Segments.Last();
+            lock (sync) peak = Math.Max(peak, ++active);
+            try
+            {
+                await Task.Delay(40);
+                return Response(JsonSerializer.Serialize(new { entity_id = id, state = "on" }));
+            }
+            finally { lock (sync) active--; }
+        });
+        using var client = new HaClient(new Uri("https://ha.example/"), "test-only", handler);
+        var ids = Enumerable.Range(0, QuickActionPolicy.MaximumActions).Select(i => $"light.room_{i}").ToArray();
+        var result = await client.GetQuickActionStatesAsync(ids, CancellationToken.None);
+        Assert.Equal(ids.Length, result.Count);
+        Assert.InRange(peak, 1, 4);
     }
 
     [Fact]
     public async Task ReadsLevelsAndExposesSlidersOnlyForCapableEntities()
     {
-        using var handler = new Handler(_ => Task.FromResult(Response("""
+        const string payload = """
             [
               {"entity_id":"light.dimmer","state":"on","attributes":{"supported_color_modes":["rgb"],"brightness":179}},
               {"entity_id":"light.off","state":"off","attributes":{"supported_color_modes":["brightness"]}},
@@ -210,7 +229,15 @@ public sealed class QuickActionTests
               {"entity_id":"media_player.fixed","state":"playing","attributes":{"supported_features":128,"volume_level":0.7}},
               {"entity_id":"media_player.invalid","state":"playing","attributes":{"supported_features":4,"volume_level":1.5}}
             ]
-            """)));
+            """;
+        using var data = JsonDocument.Parse(payload);
+        using var handler = new Handler(request =>
+        {
+            var path = request.RequestUri!.AbsolutePath;
+            return Task.FromResult(Response(path == "/api/states" ? payload :
+                data.RootElement.EnumerateArray().Single(item =>
+                    path == "/api/states/" + item.GetProperty("entity_id").GetString()).GetRawText()));
+        });
         using var client = new HaClient(new Uri("https://ha.example/"), "test-only", handler);
 
         var entities = (await client.GetQuickActionEntitiesAsync(CancellationToken.None))
@@ -262,6 +289,47 @@ public sealed class QuickActionTests
         Assert.Equal(state, reading?.State);
         Assert.Equal(expectedOperation, QuickActionPolicy.ResolveCameraCoverOperation(action, reading, hasSeparateClose));
         Assert.Equal("open_cover", action.Operation);
+    }
+
+    [Fact]
+    public void OneClickGateStillRequiresTheSameDirectionAndCapabilities()
+    {
+        var action = QuickActionPolicy.Create("cover.entry", "Open gate", "mdi:gate", QuickActionPolicy.OpenCover,
+            cameraEntityId: "camera.entry", requireConfirmation: false);
+        var gate = new QuickActionState("closed") { DeviceClass = "gate", SupportedFeatures = 3 };
+        string? Resolve(QuickActionState state) => QuickActionPolicy.ResolveCameraCoverOperation(action, state, false);
+        var selected = Resolve(gate);
+        Assert.False(action.ShouldConfirm);
+        Assert.Equal(QuickActionPolicy.OpenCover, selected);
+        Assert.NotEqual(selected, Resolve(gate with { State = "open" }));
+        Assert.Null(Resolve(gate with { State = "opening" }));
+        Assert.Null(Resolve(gate with { SupportedFeatures = 2 }));
+    }
+
+    [Theory]
+    [InlineData("cover.entry", "open_cover", null, true)]
+    [InlineData("cover.entry", "open_cover", false, false)]
+    [InlineData("cover.entry", "close_cover", true, true)]
+    [InlineData("light.entry", "toggle", null, false)]
+    [InlineData("light.entry", "toggle", true, true)]
+    public void CameraConfirmationSurvivesTransfer(string id, string operation, bool? preference, bool expected)
+    {
+        var action = QuickActionPolicy.Create(id, "Entry", null, operation,
+            cameraEntityId: "camera.entry", requireConfirmation: preference);
+        var bytes = SettingsTransfer.Export(new Settings { QuickActions = [action] });
+        var restored = Assert.Single(SettingsTransfer.Read(bytes).QuickActions);
+        Assert.Equal(expected, restored.ShouldConfirm);
+        Assert.Equal(action, restored);
+        Assert.False(QuickActionPolicy.Create(id, "Entry", null, operation).ShouldConfirm);
+    }
+
+    [Fact]
+    public async Task RejectsUnusableTileIdsBeforeStartingAnyRequests()
+    {
+        using var handler = new Handler(_ => throw new InvalidOperationException("Request must not be sent."));
+        using var client = new HaClient(new Uri("https://ha.example/"), "test-only", handler);
+        await Assert.ThrowsAsync<ArgumentException>(() =>
+            client.GetQuickActionStatesAsync(["light.desk", "light.bad/thing"], CancellationToken.None));
     }
 
     [Fact]

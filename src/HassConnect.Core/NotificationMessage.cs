@@ -14,6 +14,8 @@ public sealed record NotificationMessage(string? Title, string Message, string? 
     public string? Url { get; init; }
     public string? Camera { get; init; }
     public bool CameraPopup { get; init; }
+    public bool CameraMuted { get; init; }
+    public TimeSpan? CameraTimeout { get; init; }
     public bool IsClear => Message == "clear_notification";
     public PcCommand? Command { get; init; }
 
@@ -28,6 +30,8 @@ public sealed record NotificationMessage(string? Title, string Message, string? 
         string? url = null;
         string? camera = null;
         var cameraPopup = false;
+        var cameraMuted = false;
+        TimeSpan? cameraTimeout = null;
         var persistent = false;
         JsonElement? actionData = null;
         JsonElement? commandData = null;
@@ -42,12 +46,21 @@ public sealed record NotificationMessage(string? Title, string Message, string? 
             if (data.TryGetProperty("action_data", out var context) && context.ValueKind == JsonValueKind.Object)
                 actionData = context.Clone();
             image = Text(data, "image", 2048);
+            if (string.IsNullOrWhiteSpace(image)) image = null;
             url = Text(data, "url", 2048);
             var cameraId = Text(data, "camera_entity_id", int.MaxValue);
             if (CameraEntityId.IsValid(cameraId))
             {
                 camera = cameraId;
                 cameraPopup = data.TryGetProperty("camera_popup", out var popup) && popup.ValueKind == JsonValueKind.True;
+                if (cameraPopup)
+                {
+                    cameraMuted = data.TryGetProperty("camera_muted", out var muted) && muted.ValueKind == JsonValueKind.True;
+                    if (data.TryGetProperty("camera_timeout_seconds", out var timeout) &&
+                        timeout.ValueKind == JsonValueKind.Number && timeout.TryGetInt32(out var seconds) &&
+                        seconds is >= 1 and <= 3600)
+                        cameraTimeout = TimeSpan.FromSeconds(seconds);
+                }
             }
             if (data.TryGetProperty("actions", out var items) && items.ValueKind == JsonValueKind.Array)
                 foreach (var item in items.EnumerateArray())
@@ -71,7 +84,9 @@ public sealed record NotificationMessage(string? Title, string Message, string? 
             Persistent = persistent,
             Url = string.IsNullOrWhiteSpace(url) ? null : url,
             Camera = camera,
-            CameraPopup = cameraPopup
+            CameraPopup = cameraPopup,
+            CameraMuted = cameraMuted,
+            CameraTimeout = cameraTimeout
         };
     }
 

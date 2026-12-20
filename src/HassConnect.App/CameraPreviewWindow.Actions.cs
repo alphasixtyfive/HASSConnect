@@ -1,3 +1,4 @@
+using HassConnect.App.Services;
 using HassConnect.App.Views;
 using HassConnect.Core;
 using Microsoft.UI.Xaml;
@@ -99,8 +100,9 @@ public sealed partial class CameraPreviewWindow
             var action = control.Action;
             var operation = CameraActionOperation(action);
             var label = CameraActionLabel(action, operation);
-            var status = IsCoverAction(action) ? QuickActionLabels.Status(action, _coverStates.GetValueOrDefault(action.EntityId)) : null;
-            var description = status is null ? label : $"{label} · {status}";
+            var status = !IsCoverAction(action) ? null : _coverStates.TryGetValue(action.EntityId, out var state)
+                ? QuickActionLabels.Status(action, state) : _session.Connected ? "Checking…" : "Offline";
+            var description = status is null ? label : $"{label}, {status}";
             control.Control.IsEnabled = canUse && operation is not null;
             if (control.Control is MenuFlyoutItem item) item.Text = description;
             else if (control.Label is { } title && control.Status is { } detail)
@@ -144,7 +146,7 @@ public sealed partial class CameraPreviewWindow
                 var readings = await Task.WhenAll(covers.Select(ReadAsync));
                 // A command can complete while a poll is still returning pre-command state.
                 if (ct.IsCancellationRequested || revision != _coverStateRevision) continue;
-                if (readings.All(reading => _coverStates.GetValueOrDefault(reading.Id) == reading.State)) continue;
+                if (readings.All(reading => _coverStates.TryGetValue(reading.Id, out var state) && state == reading.State)) continue;
                 _coverStates = readings.ToDictionary(reading => reading.Id, reading => reading.State);
                 UpdateCameraActionAvailability();
             } while (await timer.WaitForNextTickAsync(ct));
@@ -179,21 +181,29 @@ public sealed partial class CameraPreviewWindow
         UpdateCameraActionAvailability();
         try
         {
+            if (action.ShouldConfirm && !await ConfirmCameraActionAsync(label)) return;
+            if (ct.IsCancellationRequested || !CanUseCameraActions) return;
             if (IsCoverAction(action))
             {
-                if (!await ConfirmCoverActionAsync(label) || ct.IsCancellationRequested || !CanUseCameraActions) return;
                 var (sent, state) = await _session.InvokeCameraCoverActionAsync(action, operation, HasSeparateCloseAction(action), ct);
                 if (ct.IsCancellationRequested) return;
                 if (!sent)
                 {
                     _coverStates[action.EntityId] = state;
-                    ShowCameraActionFeedback(label, "Gate or cover state changed. Check the current status and try again.", InfoBarSeverity.Warning);
+                    ShowCameraActionFeedback(label, "The state changed. Nothing was sent.", InfoBarSeverity.Warning);
                     return;
                 }
                 _coverStates.Remove(action.EntityId);
+                return;
             }
-            else await _session.InvokeQuickActionAsync(action, percentage: null, ct);
-            if (!ct.IsCancellationRequested) ShowCameraActionFeedback(label, "Command sent", InfoBarSeverity.Success);
+            await _session.InvokeQuickActionAsync(action, percentage: null, ct);
+        }
+        catch (Exception ex) when (IsCoverAction(action) && ex is OperationCanceledException or HttpRequestException)
+        {
+            if (ct.IsCancellationRequested) return;
+            AppLog.Write("Camera action", ex);
+            ShowCameraActionFeedback(label, "No confirmation from Home Assistant. Check the current state before trying again.",
+                InfoBarSeverity.Warning);
         }
         catch (Exception ex)
         {
@@ -206,13 +216,12 @@ public sealed partial class CameraPreviewWindow
         }
     }
 
-    private async Task<bool> ConfirmCoverActionAsync(string label)
+    private async Task<bool> ConfirmCameraActionAsync(string label)
     {
         var dialog = _cameraActionDialog = new ContentDialog
         {
             XamlRoot = Surface.XamlRoot,
             Title = $"{label}?",
-            Content = "Send this command to Home Assistant.",
             PrimaryButtonText = label,
             CloseButtonText = "Cancel",
             DefaultButton = ContentDialogButton.Close

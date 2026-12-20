@@ -18,6 +18,7 @@ internal sealed partial class SensorSession : IAsyncDisposable
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly SemaphoreSlim _quickActionGate = new(1, 1);
     private readonly SemaphoreSlim _publishRequested = new(0, 1);
+    private CancellationTokenSource? _reportStop;
     private readonly CancellationTokenSource _lifetime = new();
     private readonly Task _loop;
     private readonly Task _messageReceiverStartup;
@@ -183,6 +184,7 @@ internal sealed partial class SensorSession : IAsyncDisposable
         {
             var next = _settings with { ServerUrl = "", HomeAssistantPath = "", CameraPopupsEnabled = false };
             _store.SaveConnection(next, null);
+            _reportStop?.Cancel();
             _settings = next;
             _credentials = null;
             _client?.Dispose();
@@ -200,6 +202,7 @@ internal sealed partial class SensorSession : IAsyncDisposable
 
     private void RequestPublish()
     {
+        _reportStop?.Cancel();
         if (_publishRequested.CurrentCount == 0) _publishRequested.Release();
     }
 
@@ -325,13 +328,13 @@ internal sealed partial class SensorSession : IAsyncDisposable
         {
             EnsureQuickActionConnection();
             using var client = new HaClient(connection.Server, connection.AccessToken);
-            if (cover is { } confirmed)
+            if (cover is { } selected)
             {
                 var state = await ReadCoverStateAsync(client, action.EntityId, ct);
                 EnsureQuickActionConnection();
-                var operation = QuickActionPolicy.ResolveCameraCoverOperation(action, state, confirmed.HasSeparateCloseAction);
-                if (operation != confirmed.Operation) return (false, state);
-                action = action with { Operation = confirmed.Operation };
+                var operation = QuickActionPolicy.ResolveCameraCoverOperation(action, state, selected.HasSeparateCloseAction);
+                if (operation != selected.Operation) return (false, state);
+                action = action with { Operation = selected.Operation };
             }
             await client.InvokeQuickActionAsync(action, ct, percentage);
             return (true, null);
@@ -603,13 +606,32 @@ internal sealed partial class SensorSession : IAsyncDisposable
         int failures = 0;
         while (!ct.IsCancellationRequested)
         {
+            using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
             await _gate.WaitAsync(ct);
             try
             {
-                if (_client is not null && !_suspended) await PublishAsync(ct);
+                if (_client is { } client && !_suspended && _credentials?.WebhookId is { } webhook)
+                {
+                    _reportStop = stop;
+                    var snapshot = _settings;
+                    var supported = AvailableSensors();
+                    SensorReport report;
+                    // Keep the lock for local state changes only. Reacquire it even
+                    // after cancellation so late failures cannot change a new session.
+                    _gate.Release();
+                    try { report = await ReportAsync(client, webhook, snapshot, supported, stop.Token); }
+                    finally { await _gate.WaitAsync(); }
+
+                    if (!stop.IsCancellationRequested) ApplyReport(report);
+                }
                 failures = 0;
             }
-            catch (OperationCanceledException) when (ct.IsCancellationRequested) { break; }
+            catch (Exception) when (stop.IsCancellationRequested)
+            {
+                // A new pairing or sensor choice supersedes both results and errors.
+                if (ct.IsCancellationRequested) break;
+                failures = 0;
+            }
             catch (RegistrationRemovedException)
             {
                 _suspended = true;
@@ -626,58 +648,50 @@ internal sealed partial class SensorSession : IAsyncDisposable
                 AppLog.Write("Sensor connection", ex);
                 SetStatus(SessionState.Reconnecting, "Home Assistant is unavailable. HASS Connect will retry automatically.", false);
             }
-            finally { _gate.Release(); }
+            finally
+            {
+                _reportStop = null;
+                _gate.Release();
+            }
             await _publishRequested.WaitAsync(TimeSpan.FromSeconds(failures == 0 ? 15 : Math.Min(60, 5 * (1 << failures))), ct);
         }
     }
 
-    private async Task PublishAsync(CancellationToken ct)
+    private sealed record SensorReport(IReadOnlySet<string> Enabled, Dictionary<string, bool> Pending, SensorReading[] Readings);
+
+    private async Task<SensorReport> ReportAsync(HaClient client, string webhook, Settings settings,
+        IReadOnlyList<SensorDefinition> supported, CancellationToken ct)
     {
-        if (_client is null || _credentials?.WebhookId is not { } webhook) return;
-        var supported = AvailableSensors();
-        if (!Paused && _settings.PendingSensorChanges.Count > 0)
+        var pending = new Dictionary<string, bool>(settings.PendingSensorChanges, StringComparer.Ordinal);
+        if (settings.ShareSensors && pending.Count > 0)
         {
-            var pending = new Dictionary<string, bool>(_settings.PendingSensorChanges, StringComparer.Ordinal);
             foreach (var sensor in supported.Where(sensor => pending.ContainsKey(sensor.Id)))
             {
                 // Apply explicit local intent before accepting later HA-side changes.
-                await _client.RegisterSensorAsync(webhook, sensor,
+                await client.RegisterSensorAsync(webhook, sensor,
                     sensor.Type == "binary_sensor" ? null : "unknown", pending[sensor.Id], ct);
                 pending.Remove(sensor.Id);
             }
-            SaveSettings(_settings with { PendingSensorChanges = pending });
         }
-        var configuration = await _client.WebhookAsync(webhook, "get_config", new { }, ct);
-        var plan = SensorSyncPlan.Create(_settings, supported, ReadRemoteChoices(configuration));
-        if (!plan.EnabledIds.SetEquals(_settings.EnabledSensors))
-        {
-            var disabled = _settings.EnabledSensors.Except(plan.EnabledIds).ToArray();
-            SaveSettings(_settings with { EnabledSensors = new(plan.EnabledIds) });
-            foreach (var id in disabled) ResetSensor(id);
-        }
-        foreach (var id in _values.Keys.Where(id => !plan.EnabledIds.Contains(id)).ToArray())
-            _values.Remove(id);
-
-        if (Paused)
-        {
-            SetStatus(SessionState.Paused, "Sensors are off. Home Assistant retains the last reported values.", true);
-            return;
-        }
+        var configuration = await client.WebhookAsync(webhook, "get_config", new { }, ct);
+        ct.ThrowIfCancellationRequested();
+        var plan = SensorSyncPlan.Create(settings, supported, ReadRemoteChoices(configuration));
 
         // Sample once per cycle, so registration and state updates use the same reading.
         if (plan.SensorsToRead.Any(sensor => NetworkSensors.Supports(sensor.Id)))
-            await NetworkSensors.ConfigureTargetAsync(ServerAddress.Parse(_settings.ServerUrl).Host, ct);
+            await NetworkSensors.ConfigureTargetAsync(ServerAddress.Parse(settings.ServerUrl).Host, ct);
+        ct.ThrowIfCancellationRequested();
         var readings = plan.SensorsToRead.Select(ReadSensor).ToArray();
         for (var index = 0; index < readings.Length; index++)
         {
             var sensor = plan.SensorsToRead[index];
             if (plan.SensorsToRegister.Contains(sensor.Id))
-                await _client.RegisterSensorAsync(webhook, sensor, readings[index].Value, true, ct);
+                await client.RegisterSensorAsync(webhook, sensor, readings[index].Value, true, ct);
         }
         if (readings.Length > 0)
         {
             var definitions = supported.ToDictionary(sensor => sensor.Id, StringComparer.Ordinal);
-            var results = await _client.UpdateSensorsAsync(webhook, readings, definitions, ct);
+            var results = await client.UpdateSensorsAsync(webhook, readings, definitions, ct);
             foreach (var reading in readings)
             {
                 if (results.ValueKind != JsonValueKind.Object ||
@@ -685,10 +699,31 @@ internal sealed partial class SensorSession : IAsyncDisposable
                     !result.TryGetProperty("success", out var success) || success.ValueKind != JsonValueKind.True)
                     throw new InvalidDataException("Home Assistant rejected a sensor update.");
             }
-            foreach (var reading in readings) _values[reading.Id] = reading.Value;
+        }
+        return new(plan.EnabledIds, pending, readings);
+    }
+
+    private void ApplyReport(SensorReport report)
+    {
+        if (!report.Enabled.SetEquals(_settings.EnabledSensors) || report.Pending.Count != _settings.PendingSensorChanges.Count)
+        {
+            var disabled = _settings.EnabledSensors.Except(report.Enabled).ToArray();
+            SaveSettings(_settings with { EnabledSensors = new(report.Enabled), PendingSensorChanges = report.Pending });
+            foreach (var id in disabled) ResetSensor(id);
+        }
+        foreach (var id in _values.Keys.Where(id => !report.Enabled.Contains(id)).ToArray())
+            _values.Remove(id);
+        if (Paused)
+        {
+            SetStatus(SessionState.Paused, "Sensors are off. Home Assistant retains the last reported values.", true);
+            return;
+        }
+        if (report.Readings.Length > 0)
+        {
+            foreach (var reading in report.Readings) _values[reading.Id] = reading.Value;
             LastReported = DateTimeOffset.Now;
         }
-        SetStatus(SessionState.Connected, plan.EnabledIds.Count == 0 ? "Choose which sensors this PC shares with Home Assistant." : "Enabled sensors report every 15 seconds.", true);
+        SetStatus(SessionState.Connected, report.Enabled.Count == 0 ? "Choose which sensors this PC shares with Home Assistant." : "Enabled sensors report every 15 seconds.", true);
     }
 
     private SensorReading ReadSensor(SensorDefinition sensor)
@@ -754,8 +789,7 @@ internal sealed partial class SensorSession : IAsyncDisposable
         await _lifetime.CancelAsync();
         try { await _loop; } catch (OperationCanceledException) { }
         await _messageReceiverStartup;
-        // UI actions share this gate with the polling loop. Wait for their
-        // cancellation to finish before releasing the connection resources.
+        // Wait for UI actions to finish before releasing connection resources.
         await _gate.WaitAsync();
         try
         {

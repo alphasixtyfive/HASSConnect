@@ -9,7 +9,8 @@ using HassConnect.HomeAssistant;
 namespace HassConnect.App.Services;
 
 internal sealed record CameraOpenRequest(string EntityId, string? Title = null,
-    Func<CancellationToken, Task<string?>>? LoadSnapshot = null, bool Automatic = false);
+    Func<CancellationToken, Task<string?>>? LoadSnapshot = null, bool Automatic = false,
+    bool StartMuted = false, TimeSpan? AutoCloseAfter = null);
 
 internal sealed class NotificationService : IAsyncDisposable
 {
@@ -167,7 +168,8 @@ internal sealed class NotificationService : IAsyncDisposable
         if (!CanShowIncomingNotification()) return;
         if (message.Camera is { } cameraEntity && message.CameraPopup && settings.CameraPopupsEnabled &&
             await _openCamera(new(cameraEntity, message.Title, message.Image is { } source
-                ? token => DownloadImageAsync(settings, credentials, source, token) : null, Automatic: true), ct))
+                ? token => DownloadImageAsync(settings, credentials, source, token) : null, Automatic: true,
+                StartMuted: message.CameraMuted, AutoCloseAfter: message.CameraTimeout), ct))
         {
             if (message.Tag is { } tag)
             {

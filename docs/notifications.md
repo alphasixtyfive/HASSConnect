@@ -111,6 +111,8 @@ data:
     image: /local/front-door.jpg
     camera_entity_id: camera.front_door
     camera_popup: true
+    camera_muted: true
+    camera_timeout_seconds: 30
 ```
 
 `image` is the optional still image. The viewer can show it while opening the
@@ -120,9 +122,19 @@ the PC, the message appears as a Windows notification with **View live** and up
 to two additional buttons. A Home Assistant dashboard button can call the same
 notify action to open the camera on the selected PC.
 
+Both options below apply only to automatic popups.
+
+- `camera_muted: true` starts the camera with its speaker off. Click the speaker
+  icon to listen. Sound starts on by default.
+- `camera_timeout_seconds` closes the popup after 1 to 3600 whole seconds. Omit
+  it to leave the window open. Another alert for the same camera restarts the
+  countdown and preserves your audio controls. If you’re talking or using a
+  camera action when time runs out, the countdown starts again.
+
 To open a camera from the tray without a notification, add a camera tile under
 **Quick access** and choose **View live**. Opening another camera uses the same
-window. Closing it stops the stream.
+window. Opening a camera manually cancels the countdown. Alerts for that camera
+leave the manual view open. Closing the window stops the stream.
 
 To add a button to a camera, edit its tile in **Quick access** and go to
 **Camera actions**. Choose **Add action**, select a Home Assistant entity, and
@@ -131,11 +143,18 @@ For example, select a gate cover and choose **Open**. The button appears on
 that camera from either launch path. It shows the gate’s state and offers
 **Close gate** when the gate is open and supports closing. If you configure a
 separate **Close** button for the same gate, each button keeps its own direction.
-Multiple buttons appear in the **Actions** menu. Cover commands ask for
-confirmation before sending.
+Multiple buttons appear in the **Actions** menu.
 
-The camera popup starts with sound on and the microphone muted. Use the speaker
-icon to mute camera sound or the microphone icon to start talking. The live video
+In **Quick access**, edit a camera tile, then edit a button under **Camera
+actions**. Set **Require confirmation** for that button. It defaults to on for
+covers and off for other actions. With confirmation off, a single click can
+move the gate. The setting applies to both directions on a shared button.
+HASS Connect checks the direction and capabilities again before sending.
+The button shows the reported state. A warning appears if the action has
+changed or fails.
+
+The microphone starts muted. Use the speaker icon to toggle camera sound or
+the microphone icon to start talking. The live video
 keeps playing while the microphone connects, and the status shows when it is on.
 Switching cameras, reconnecting, or closing the popup mutes the microphone. For low-latency voice, the
 local go2rtc stream name must match the camera entity’s name after `camera.` and

@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
@@ -119,34 +120,47 @@ public sealed partial class HaClient : IDisposable
         IReadOnlyCollection<string> entityIds, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(entityIds);
-        if (entityIds.Count > QuickActionPolicy.MaximumActions || entityIds.Any(string.IsNullOrWhiteSpace))
+        if (entityIds.Count > QuickActionPolicy.MaximumActions || entityIds.Any(id => !QuickActionPolicy.IsSupportedEntityId(id)))
             throw new ArgumentException($"Choose up to {QuickActionPolicy.MaximumActions} configured entities.", nameof(entityIds));
-        var remaining = new HashSet<string>(entityIds, StringComparer.Ordinal);
-        var states = new Dictionary<string, QuickActionState>(remaining.Count, StringComparer.Ordinal);
-        if (remaining.Count == 0) return states;
 
-        await foreach (var item in ReadEntitiesAsync(ct).ConfigureAwait(false))
+        var states = new ConcurrentDictionary<string, QuickActionState>(StringComparer.Ordinal);
+        if (entityIds.Count == 0) return states;
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        deadline.CancelAfter(_http.Timeout);
+        var options = new ParallelOptions { MaxDegreeOfParallelism = 4, CancellationToken = deadline.Token };
+        await Parallel.ForEachAsync(entityIds.Distinct(StringComparer.Ordinal), options, async (id, token) =>
         {
-            var id = StringProperty(item, "entity_id");
-            var state = StringProperty(item, "state");
-            if (id is null || state is null || !remaining.Remove(id)) continue;
-            states.Add(id, ReadQuickActionState(id, state, EntityAttributes(item)));
-            if (remaining.Count == 0) break;
-        }
+            if (await ReadQuickActionStateAsync(id, token).ConfigureAwait(false) is { } state)
+                states[id] = state;
+        }).ConfigureAwait(false);
         return states;
     }
 
-    public async Task<QuickActionState?> GetCoverStateAsync(string entityId, CancellationToken ct)
+    public Task<QuickActionState?> GetCoverStateAsync(string entityId, CancellationToken ct)
     {
         if (!EntityIdPatternForCover().IsMatch(entityId))
             throw new ArgumentException("Choose a Home Assistant cover.", nameof(entityId));
+        return ReadQuickActionStateAsync(entityId, ct);
+    }
+
+    private async Task<QuickActionState?> ReadQuickActionStateAsync(string entityId, CancellationToken ct)
+    {
+        if (await ReadEntityAsync(entityId, ct).ConfigureAwait(false) is not { } item) return null;
+        if (StringProperty(item, "state") is not { } state)
+            throw new InvalidDataException("The Home Assistant entity has no state.");
+        return ReadQuickActionState(entityId, state, EntityAttributes(item));
+    }
+
+    private async Task<JsonElement?> ReadEntityAsync(string entityId, CancellationToken ct)
+    {
         using var request = Authorized(HttpMethod.Get, $"api/states/{entityId}");
         using var response = await _http.SendAsync(request, ct).ConfigureAwait(false);
         if (response.StatusCode == HttpStatusCode.NotFound) return null;
         response.EnsureSuccessStatusCode();
         var item = await response.Content.ReadFromJsonAsync<JsonElement>(ct).ConfigureAwait(false);
-        return StringProperty(item, "entity_id") == entityId && StringProperty(item, "state") is { } state
-            ? ReadQuickActionState(entityId, state, EntityAttributes(item)) : null;
+        if (StringProperty(item, "entity_id") != entityId)
+            throw new InvalidDataException("The server did not return the requested Home Assistant entity.");
+        return item;
     }
 
     [GeneratedRegex(@"\Acover\.[a-z0-9_]+\z", RegexOptions.CultureInvariant)]

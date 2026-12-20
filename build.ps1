@@ -20,7 +20,7 @@ try {
     & ./tools/Get-ReleaseVersion.ps1 -AppDirectory $OutputDirectory | Out-Null
     Copy-Item -LiteralPath (Join-Path $OutputDirectory 'HassConnect.App.pri') -Destination (Join-Path $OutputDirectory 'resources.pri') -Force
     foreach ($resource in 'HassConnect.App.exe', 'HassConnect.App.pri', 'resources.pri', 'App.xbf', 'MainWindow.xbf', 'QuickAccessWindow.xbf', 'CameraPreviewWindow.xbf', 'MediaPlayerWindow.xbf',
-        'Views/MediaLibraryView.xbf',
+        'Views/MediaLibraryView.xbf', 'Views/QuickActionEditor.xbf',
         'Views/SettingsRow.xbf', 'Views/SensorSettingsView.xbf', 'Views/NotificationSettingsView.xbf', 'Views/ControlSettingsView.xbf',
         'Views/QuickAccessSettingsView.xbf', 'Views/QuickActionIconPicker.xbf', 'Views/CustomCommandDialog.xbf',
         'Views/QuickAccessLevelTile.xbf',

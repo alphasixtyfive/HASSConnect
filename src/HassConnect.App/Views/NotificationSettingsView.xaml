@@ -16,7 +16,8 @@
                 BorderBrush="{ThemeResource SectionBorderBrush}"
                 BorderThickness="1" CornerRadius="8">
             <StackPanel>
-                <views:SettingsRow x:Name="SoundRow" Title="Sound" Glyph="&#xE767;" IsToggleEnabled="False"
+                <views:SettingsRow x:Name="SoundRow" Title="Notification sound" Glyph="&#xE767;" IsToggleEnabled="False"
+                                   ToolTipService.ToolTip="Play a sound for Windows notifications. Camera audio is controlled in the viewer."
                                    ToggleChanged="Sound_Changed" />
                 <views:SettingsRow x:Name="ActiveOnlyRow" Title="Only show while active" Glyph="&#xE7F8;"
                                    IsToggleEnabled="False" ToggleChanged="ActiveOnly_Changed"

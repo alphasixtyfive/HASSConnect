@@ -60,8 +60,12 @@ internal sealed class TrayIcon : IDisposable
 
     public void SetStatus(string status)
     {
-        _data.Tip = ("HASS Connect · " + status)[..Math.Min(127, ("HASS Connect · " + status).Length)];
-        Shell_NotifyIcon(1, ref _data);
+        var tip = $"HASS Connect\n{status}";
+        if (tip.Length > 127) tip = tip[..127];
+        if (_disposed || _data.Tip == tip) return;
+        var updated = _data;
+        updated.Tip = tip;
+        if (Shell_NotifyIcon(1, ref updated)) _data.Tip = tip;
     }
 
     public bool SetQuickAccessShortcut(QuickAccessShortcut? shortcut)

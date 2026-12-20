@@ -180,8 +180,9 @@ Choose **Mini player** in the title bar when you just want the playback controls
 
 Add a camera in **Quick access** and choose **View live**. You can open its live
 feed from the tray while you work. Edit the tile to put useful buttons next to
-the feed, such as a porch light. Compatible local go2rtc streams support
-two-way audio.
+the feed, such as a porch light. Each camera button has a **Require
+confirmation** setting. It starts on for covers, including gates. Compatible
+local go2rtc streams support two-way audio.
 
 A Home Assistant alert can also open the camera. You can choose to have the
 window pop up automatically when someone rings the doorbell. [Set up live camera
