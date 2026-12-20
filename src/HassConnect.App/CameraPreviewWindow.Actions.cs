@@ -10,8 +10,7 @@ namespace HassConnect.App;
 
 public sealed partial class CameraPreviewWindow
 {
-    private sealed record CameraActionControl(QuickActionDefinition Action, Control Control,
-        TextBlock? Label = null, TextBlock? Status = null);
+    private sealed record CameraActionControl(QuickActionDefinition Action, Control Control, TextBlock? Label = null);
 
     private QuickActionDefinition[] _cameraActions = [];
     private readonly List<CameraActionControl> _cameraActionControls = [];
@@ -48,22 +47,21 @@ public sealed partial class CameraPreviewWindow
         CameraActionOverlay.Visibility = _cameraActions.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
         if (_cameraActions is [var action])
         {
-            var label = new TextBlock { TextTrimming = TextTrimming.CharacterEllipsis };
-            var status = new TextBlock { FontSize = 12 };
-            var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-            text.Children.Add(label);
-            text.Children.Add(status);
-
+            var label = new TextBlock
+            {
+                VerticalAlignment = VerticalAlignment.Center,
+                TextTrimming = TextTrimming.CharacterEllipsis
+            };
             var content = new Grid { ColumnSpacing = 8 };
             content.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             content.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             content.Children.Add(ActionIcon(action));
-            Grid.SetColumn(text, 1);
-            content.Children.Add(text);
+            Grid.SetColumn(label, 1);
+            content.Children.Add(label);
 
             var button = new Button { Content = content, MaxWidth = 160, MinHeight = 36 };
             button.Click += async (_, _) => await InvokeCameraActionAsync(action);
-            _cameraActionControls.Add(new(action, button, label, status));
+            _cameraActionControls.Add(new(action, button, label));
             CameraActionControls.Children.Add(button);
         }
         else if (_cameraActions.Length > 1)
@@ -105,11 +103,9 @@ public sealed partial class CameraPreviewWindow
             var description = status is null ? label : $"{label}, {status}";
             control.Control.IsEnabled = canUse && operation is not null;
             if (control.Control is MenuFlyoutItem item) item.Text = description;
-            else if (control.Label is { } title && control.Status is { } detail)
+            else if (control.Label is { } title)
             {
-                title.Text = label;
-                detail.Text = status ?? "";
-                detail.Visibility = status is null ? Visibility.Collapsed : Visibility.Visible;
+                title.Text = operation is null ? status ?? label : label;
                 AutomationProperties.SetName(control.Control, description);
                 ToolTipService.SetToolTip(control.Control, description);
             }

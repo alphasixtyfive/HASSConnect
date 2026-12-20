@@ -23,11 +23,12 @@
                     <Border HorizontalAlignment="Left" VerticalAlignment="Top" Padding="11,7"
                             Background="#E6202124" CornerRadius="{ThemeResource OverlayCornerRadius}">
                         <StackPanel Orientation="Horizontal" Spacing="7">
-                            <ProgressRing x:Name="Loading" Width="14" Height="14" IsActive="False" Visibility="Collapsed" />
+                            <ProgressRing x:Name="Loading" Width="14" Height="14" VerticalAlignment="Center"
+                                          IsActive="False" Visibility="Collapsed" />
                             <Ellipse x:Name="LiveIndicator" Width="8" Height="8" VerticalAlignment="Center" Visibility="Collapsed"
                                      Fill="{ThemeResource SystemFillColorSuccessBrush}" />
                             <TextBlock x:Name="StreamStatus" Style="{StaticResource BodyStrongTextBlockStyle}"
-                                       VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite" />
+                                       VerticalAlignment="Center" Margin="0,-2,0,2" AutomationProperties.LiveSetting="Polite" />
                         </StackPanel>
                     </Border>
                     <Border x:Name="SnapshotBadge" HorizontalAlignment="Right" VerticalAlignment="Top"

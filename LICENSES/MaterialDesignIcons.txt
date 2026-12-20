@@ -1,7 +1,9 @@
 Material Design Icons v7.4.47 by the Pictogrammers and contributors
 https://github.com/Templarian/MaterialDesign-SVG/tree/9e04201d4557e729822fb57f62a316c3dea1d4a8
 
-HASS Connect uses the path data from the following icons, rendered through WinUI.
+HASS Connect originally used these icons in Quick access. The WinUI paths have
+been redrawn with thin outlines. The Home Assistant icon IDs are unchanged.
+
 spotlight, led-strip-variant, printer-3d, gate, router-wireless, shield-lock-outline,
 power-socket, fan, roller-shade, thermostat, robot-vacuum, lamp-outline,
 floor-lamp-outline, desk-lamp, ceiling-light-outline, wall-sconce-outline, outdoor-lamp,

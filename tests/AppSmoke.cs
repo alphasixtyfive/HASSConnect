@@ -69,7 +69,7 @@ public sealed partial class MainWindow
 
                 var camera = QuickActionPolicy.Create("camera.entry", "Entry", null, QuickActionPolicy.ViewCamera);
                 await session.SaveQuickActionAsync(camera, null);
-                await session.SaveQuickActionAsync(QuickActionPolicy.Create("cover.entry", "Open gate", null,
+                await session.SaveQuickActionAsync(QuickActionPolicy.Create("cover.entry", "Open gate", "mdi:gate",
                     QuickActionPolicy.OpenCover, cameraEntityId: camera.EntityId, requireConfirmation: false), null);
                 await new CameraPreviewWindow(session, ElementTheme.Default).CheckCameraAsync(home);
                 log.AppendLine("Gate clicks, direction recheck and manual view passed");
@@ -291,6 +291,9 @@ public sealed partial class CameraPreviewWindow
             SetStatus("Live", live: true);
             await MainWindow.WaitUntilAsync(() => _cameraActionControls.Count == 1 && _cameraActionControls[0].Control.IsEnabled);
             var button = (Button)_cameraActionControls[0].Control;
+            var label = _cameraActionControls[0].Label!;
+            MainWindow.Check(label.Text == "Open gate" && AutomationProperties.GetName(button) == "Open gate, Closed",
+                "The gate shortcut should show the command and keep the state accessible.");
             MainWindow.Click(button);
             if (button.IsEnabled) MainWindow.Click(button);
             await MainWindow.WaitUntilAsync(() => home.Writes == 1 && !_cameraActionBusy);
@@ -301,6 +304,10 @@ public sealed partial class CameraPreviewWindow
             MainWindow.Click(button);
             await MainWindow.WaitUntilAsync(() => CameraActionFeedback.IsOpen);
             MainWindow.Check(home.Writes == 1 && _coverStates["cover.entry"]?.State == "open", "Stale direction sent a command.");
+            MainWindow.Check(label.Text == "Close gate" && AutomationProperties.GetName(button) == "Close gate, Open",
+                "The gate shortcut did not switch direction.");
+            home.GateState = "closing";
+            await MainWindow.WaitUntilAsync(() => label.Text == "Closing" && !button.IsEnabled);
             var alert = new CameraOpenRequest("camera.entry", Automatic: true, StartMuted: true,
                 AutoCloseAfter: TimeSpan.FromMilliseconds(150));
             OpenCamera(alert);

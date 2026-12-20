@@ -94,20 +94,7 @@ internal static partial class QuickActionIcons
         new("mdi:refresh", "Refresh", "\uE72C", "Symbols"),
         new("mdi:palette", "Color", "\uE790", "Symbols"),
 
-        // Custom outlines on the same 24 unit grid as the other paths.
-        new("mdi:light-recessed", "Ceiling spot", null, "Lighting",
-            Path: "M2 8A10 4 0 1 1 22 8A10 4 0 1 1 2 8Z " +
-                  "M3.7 8A8.3 2.3 0 1 0 20.3 8A8.3 2.3 0 1 0 3.7 8Z " +
-                  "M6.4 13.4L7.8 14.2L5.3 18.5L3.9 17.7Z M11.2 14.4H12.8V20H11.2Z " +
-                  "M16.2 14.2L17.6 13.4L20.1 17.7L18.7 18.5Z"),
-        new("mdi:doorbell-video", "Intercom", null, "Home",
-            Path: "M5 2H13Q16 2 16 5V19Q16 22 13 22H5Q2 22 2 19V5Q2 2 5 2Z " +
-                  "M5 3.6Q3.6 3.6 3.6 5V19Q3.6 20.4 5 20.4H13Q14.4 20.4 14.4 19V5Q14.4 3.6 13 3.6Z " +
-                  "M6 6H12V7.5H6Z M6 9H12V10.5H6Z " +
-                  "M6 15.5A3 3 0 1 1 12 15.5A3 3 0 1 1 6 15.5Z M7.5 15.5A1.5 1.5 0 1 0 10.5 15.5A1.5 1.5 0 1 0 7.5 15.5Z " +
-                  "M18.4 6Q20.8 9.5 18.4 13L17.1 12.1Q18.8 9.5 17.1 6.9Z " +
-                  "M21 4Q24.6 9.5 21 15L19.7 14.1Q22.7 9.5 19.7 4.9Z"),
-        .. MaterialDesignChoices()
+        .. OutlineChoices()
     ]);
 
     private static readonly IReadOnlyDictionary<string, QuickIconChoice> IconsById =
