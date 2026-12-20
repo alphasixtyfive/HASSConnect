@@ -161,9 +161,13 @@ or press Escape to close it.
 ## Media player popup
 
 Add a media player in **Quick access** and choose **Open player**. Click its tile
-to see what’s playing, adjust the volume, or browse for something else to play.
-The available controls depend on the device. In **Browse**, press **Ctrl+F** to
-focus the search or folder filter.
+to see what’s playing or browse for something else to play. Volume changes as you
+drag the slider. When you seek through a track, playback jumps on release.
+
+The available controls depend on the device and what’s playing. For a single live
+radio station, **Previous**, **Next**, **Shuffle** and **Repeat** are disabled.
+Music Assistant queues with more than one item keep their supported controls.
+In **Browse**, press **Ctrl+F** to focus the search or folder filter.
 
 <p align="center">
   <a href="docs/images/media-player.png"><img src="docs/images/media-player.png" width="580" alt="HASS Connect playing Breathe by The Prodigy with the artist’s albums open in Browse"></a>

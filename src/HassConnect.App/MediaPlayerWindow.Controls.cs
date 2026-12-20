@@ -85,12 +85,13 @@ public sealed partial class MediaPlayerWindow
         PlayIcon.Glyph = isPlaying ? "\uE769" : "\uE768";
         SetButtonAction(PlayButton, isPlaying ? MediaPlayerAction.Pause : MediaPlayerAction.Play,
             isPlaying ? "Pause" : "Play");
-        PreviousButton.IsEnabled = canControl && Supports(MediaPlayerFeatures.PreviousTrack);
-        NextButton.IsEnabled = canControl && Supports(MediaPlayerFeatures.NextTrack);
+        var canControlQueue = canControl && state!.CanUseQueueControls;
+        PreviousButton.IsEnabled = canControlQueue && Supports(MediaPlayerFeatures.PreviousTrack);
+        NextButton.IsEnabled = canControlQueue && Supports(MediaPlayerFeatures.NextTrack);
         StopButton.IsEnabled = canControl && Supports(MediaPlayerFeatures.Stop);
-        ShuffleButton.IsEnabled = canControl && Supports(MediaPlayerFeatures.ShuffleSet);
+        ShuffleButton.IsEnabled = canControlQueue && Supports(MediaPlayerFeatures.ShuffleSet);
         ShuffleButton.IsChecked = state?.Shuffle == true;
-        RepeatButton.IsEnabled = canControl && Supports(MediaPlayerFeatures.RepeatSet);
+        RepeatButton.IsEnabled = canControlQueue && Supports(MediaPlayerFeatures.RepeatSet);
         RepeatButton.IsChecked = state?.Repeat is "all" or "one";
         RepeatIcon.Glyph = state?.Repeat == "one" ? "\uE8ED" : "\uE8EE";
         var repeatStatus = state?.Repeat switch
@@ -215,6 +216,9 @@ public sealed partial class MediaPlayerWindow
             try
             {
                 if (_state is not { } current || !IsAvailable(current) ||
+                    (command.Action == MediaPlayerAction.SetVolume && !VolumeSlider.IsEnabled) ||
+                    (!current.CanUseQueueControls && command.Action is MediaPlayerAction.Previous or
+                        MediaPlayerAction.Next or MediaPlayerAction.Shuffle or MediaPlayerAction.Repeat) ||
                     (command.Action == MediaPlayerAction.Seek && track != (current.ContentId, current.Title)) ||
                     (isPowerCommand && IsPowerConfirmed(current, command.Action))) return;
 
@@ -229,7 +233,9 @@ public sealed partial class MediaPlayerWindow
                 else
                 {
                     await _session.InvokeMediaPlayerAsync(entityId, command, token);
-                    await RefreshPlayerAsync(entityId, token);
+                    // The regular poll reconciles volume without a second round trip for each step.
+                    if (command.Action != MediaPlayerAction.SetVolume)
+                        await RefreshPlayerAsync(entityId, token);
                 }
             }
             finally

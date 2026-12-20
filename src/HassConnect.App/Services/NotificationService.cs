@@ -194,11 +194,11 @@ internal sealed class NotificationService : IAsyncDisposable
             }
             catch (InvalidDataException) { AppLog.Write("Notification link", "Unsupported body URL"); }
         }
-        if (message.Camera is { } camera && _actions.Count < 100)
+        if (message.Camera is { } camera && (launchArgument == "open" || message.ShowCameraButton) && _actions.Count < 100)
         {
             var viewCamera = AddAction("", camera: new(camera, message.Title,
                 image is { } snapshot ? _ => Task.FromResult<string?>(snapshot) : null));
-            actions.Add(("View live", viewCamera));
+            if (message.ShowCameraButton) actions.Add(("View live", viewCamera));
             if (launchArgument == "open") launchArgument = viewCamera;
         }
         foreach (var action in message.Actions)

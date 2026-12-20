@@ -13,6 +13,7 @@ public sealed record NotificationMessage(string? Title, string Message, string? 
     public bool Persistent { get; init; }
     public string? Url { get; init; }
     public string? Camera { get; init; }
+    public bool ShowCameraButton { get; init; } = true;
     public bool CameraPopup { get; init; }
     public bool CameraMuted { get; init; }
     public TimeSpan? CameraTimeout { get; init; }
@@ -29,6 +30,7 @@ public sealed record NotificationMessage(string? Title, string Message, string? 
         string? tag = null;
         string? url = null;
         string? camera = null;
+        var showCameraButton = true;
         var cameraPopup = false;
         var cameraMuted = false;
         TimeSpan? cameraTimeout = null;
@@ -52,6 +54,7 @@ public sealed record NotificationMessage(string? Title, string Message, string? 
             if (CameraEntityId.IsValid(cameraId))
             {
                 camera = cameraId;
+                showCameraButton = !data.TryGetProperty("camera_button", out var button) || button.ValueKind != JsonValueKind.False;
                 cameraPopup = data.TryGetProperty("camera_popup", out var popup) && popup.ValueKind == JsonValueKind.True;
                 if (cameraPopup)
                 {
@@ -84,6 +87,7 @@ public sealed record NotificationMessage(string? Title, string Message, string? 
             Persistent = persistent,
             Url = string.IsNullOrWhiteSpace(url) ? null : url,
             Camera = camera,
+            ShowCameraButton = showCameraButton,
             CameraPopup = cameraPopup,
             CameraMuted = cameraMuted,
             CameraTimeout = cameraTimeout

@@ -59,6 +59,23 @@ public sealed class NotificationToastTests
     }
 
     [Fact]
+    public void SnapshotUsesTheBodyTokenAndLeavesThreeCustomActions()
+    {
+        const string cameraToken = "0123456789abcdef0123456789abcdef";
+        var message = new NotificationMessage("Driveway", "Motion", "/local/driveway.jpg", [], null)
+        {
+            Camera = "camera.driveway", ShowCameraButton = false
+        };
+        string[] titles = ["15 mins", "30 mins", "1 hour"];
+        var actions = titles.Select(title => (title, Guid.NewGuid().ToString("N"))).ToArray();
+        var toast = XDocument.Parse(NotificationToast.Create(message, true, "file:///C:/cache/driveway.jpg", actions, cameraToken));
+
+        Assert.Equal(cameraToken, toast.Root!.Attribute("launch")?.Value);
+        Assert.Equal("hero", Assert.Single(toast.Descendants("image")).Attribute("placement")?.Value);
+        Assert.Equal(titles, toast.Descendants("action").Select(action => action.Attribute("content")?.Value));
+    }
+
+    [Fact]
     public void PersistentNotificationsUseTheWindowsReminderScenario()
     {
         var message = new NotificationMessage("Reminder", "Check the oven", null, [], null)

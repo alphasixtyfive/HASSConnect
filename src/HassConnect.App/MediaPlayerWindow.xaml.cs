@@ -41,7 +41,7 @@ public sealed partial class MediaPlayerWindow : Window
         _seekInput = new(SeekSlider, DispatcherQueue, value => InvokeAsync(new(MediaPlayerAction.Seek, value)),
             value => ElapsedText.Text = FormatTime(value));
         _volumeInput = new(VolumeSlider, DispatcherQueue, value => InvokeAsync(new(MediaPlayerAction.SetVolume, value / 100)),
-            value => VolumeValue.Text = $"{value:F0}%");
+            value => VolumeValue.Text = $"{value:F0}%", live: true);
         _timelineTimer = DispatcherQueue.CreateTimer();
         _timelineTimer.Interval = TimeSpan.FromSeconds(1);
         _timelineTimer.Tick += (_, _) => UpdateTimeline();
@@ -130,7 +130,7 @@ public sealed partial class MediaPlayerWindow : Window
         {
             using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
             deadline.CancelAfter(TimeSpan.FromSeconds(8));
-            state = await _session.GetMediaPlayerStateAsync(entityId, deadline.Token);
+            state = await _session.GetPlaybackStateAsync(entityId, _state, deadline.Token);
         }
         catch (Exception ex)
         {

@@ -10,6 +10,9 @@ internal sealed partial class SensorSession
     public Task<MediaPlayerState?> GetMediaPlayerStateAsync(string entityId, CancellationToken ct) =>
         ReadMediaPlayerAsync((client, token) => client.GetMediaPlayerStateAsync(entityId, token), ct);
 
+    public Task<MediaPlayerState?> GetPlaybackStateAsync(string entityId, MediaPlayerState? previous, CancellationToken ct) =>
+        ReadMediaPlayerAsync((client, token) => client.GetPlaybackStateAsync(entityId, previous, token), ct);
+
     public Task<MediaBrowseFolder> BrowseMediaAsync(string entityId, MediaBrowseItem? folder, CancellationToken ct) =>
         ReadMediaPlayerAsync((client, token) => client.BrowseMediaAsync(entityId, folder, token), ct);
 

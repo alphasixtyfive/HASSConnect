@@ -28,6 +28,7 @@ public sealed record MediaPlayerState(string EntityId, string Name, string State
 {
     public string? DeviceClass { get; init; }
     public string? ContentId { get; init; }
+    public string? ContentType { get; init; }
     public string? Title { get; init; }
     public string? Artist { get; init; }
     public string? Album { get; init; }
@@ -47,9 +48,30 @@ public sealed record MediaPlayerState(string EntityId, string Name, string State
     public IReadOnlyList<string> SoundModes { get; init; } = [];
     public bool? Shuffle { get; init; }
     public string? Repeat { get; init; }
+    internal string? MusicAssistantQueueId { get; init; }
+    internal int? QueueSize { get; init; }
+    internal DateTimeOffset QueueCheckedAt { get; init; }
 
     public string? DisplayTitle =>
         new[] { Title, Channel, AppName, Source }.FirstOrDefault(value => !string.IsNullOrWhiteSpace(value));
+
+    // Music Assistant reports stations as music. Its URIs use provider://media_type/item_id.
+    public bool IsLiveRadio => State is ("playing" or "buffering" or "paused" or "idle" or "on") && Duration is null &&
+        (ContentType is "radio" or "radio_station" ||
+         ContentId?.StartsWith("media-source://radio_browser/", StringComparison.Ordinal) == true ||
+         ContentId?.StartsWith("library://radio/", StringComparison.Ordinal) == true ||
+         MusicAssistantQueueId is { Length: > 0 } && IsRadioProviderUri(ContentId));
+
+    public bool CanUseQueueControls => !IsLiveRadio || QueueSize > 1;
+
+    private static bool IsRadioProviderUri(string? id)
+    {
+        if (id is null) return false;
+        var separator = id.IndexOf("://", StringComparison.Ordinal);
+        return separator > 0 && !id.StartsWith("http://", StringComparison.OrdinalIgnoreCase) &&
+            !id.StartsWith("https://", StringComparison.OrdinalIgnoreCase) &&
+            id.AsSpan(separator + 3).StartsWith("radio/", StringComparison.Ordinal);
+    }
 
     public bool Supports(MediaPlayerFeatures feature) => (Features & feature) == feature;
 }

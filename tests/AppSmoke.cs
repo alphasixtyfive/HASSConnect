@@ -7,6 +7,7 @@ using System.Text.Json;
 using HassConnect.App.Services;
 using HassConnect.App.Views;
 using HassConnect.Core;
+using HassConnect.HomeAssistant;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Automation.Provider;
@@ -54,6 +55,9 @@ public sealed partial class MainWindow
                 try { await first; throw new InvalidOperationException("Recycled row was retained."); }
                 catch (OperationCanceledException) when (row.IsCancellationRequested) { }
                 Check(await second is not null && home.Downloads == 21, "A recycled row broke a shared load.");
+
+                await new MediaPlayerWindow(session, ElementTheme.Default).CheckPlayerControlsAsync(home, log);
+                log.AppendLine("Radio, track and live volume checks passed in the full and mini player");
 
                 var camera = QuickActionPolicy.Create("camera.entry", "Entry", null, QuickActionPolicy.ViewCamera);
                 await session.SaveQuickActionAsync(camera, null);
@@ -129,6 +133,93 @@ public sealed partial class MainWindow
     }
 }
 
+public sealed partial class MediaPlayerWindow
+{
+    internal async Task CheckPlayerControlsAsync(TestHome home, StringBuilder log)
+    {
+        var station = new MediaPlayerState("media_player.test", "Speaker", "playing",
+            MediaPlayerFeatures.PreviousTrack | MediaPlayerFeatures.NextTrack | MediaPlayerFeatures.ShuffleSet |
+            MediaPlayerFeatures.RepeatSet | MediaPlayerFeatures.Pause | MediaPlayerFeatures.Stop |
+            MediaPlayerFeatures.VolumeSet | MediaPlayerFeatures.Seek)
+        {
+            ContentId = "library://radio/42", ContentType = "music", Position = 0, Volume = 0.5
+        };
+        Control[] queue = [PreviousButton, NextButton, ShuffleButton, RepeatButton];
+        try
+        {
+            CheckControls();
+            _miniMode = true;
+            ApplyModeLayout();
+            CheckControls();
+            _entityId = station.EntityId;
+            _playerLifetime = new();
+            _volumeInput.BeginPointer();
+            VolumeSlider.Value = 49;
+            VolumeSlider.Value = 48;
+            await MainWindow.WaitUntilAsync(() => home.VolumeLevels.Count == 1);
+            MainWindow.Check(home.VolumeLevels[0] == 0.48, "The drag sent an obsolete volume.");
+
+            // The first write is still in flight. Keep showing local input and skip any backlog.
+            VolumeSlider.Value = 47;
+            VolumeSlider.Value = 46;
+            await Task.Delay(120);
+            _volumeInput.Update(100, 50, enabled: true);
+            MainWindow.Check(VolumeValue.Text == "46%" && home.VolumeLevels.Count == 1,
+                "A poll interrupted the drag or volume writes overlapped.");
+            VolumeSlider.Value = 45;
+            _volumeInput.FinishPointer();
+            home.ReleaseVolume.TrySetResult();
+            await MainWindow.WaitUntilAsync(() => home.VolumeLevels.Count >= 2 && _commandGate.CurrentCount == 1);
+            _volumeInput.Update(100, 48, enabled: true);
+            MainWindow.Check(VolumeSlider.Value == 45, "A stale poll moved the volume back after release.");
+
+            _seekInput.BeginPointer();
+            SeekSlider.Value = 25;
+            await Task.Delay(550);
+            _seekInput.Reset();
+            _volumeInput.Update(100, 42, enabled: true);
+            MainWindow.Check(VolumeSlider.Value == 42 && home.VolumeLevels.SequenceEqual([0.48, 0.45]) &&
+                home.OtherPlayerRequests == 0, "The player lost the final level or sent extra requests.");
+
+            _miniMode = false;
+            ApplyModeLayout();
+            home.VolumeLevels.Clear();
+            var watch = Stopwatch.StartNew();
+            _volumeInput.BeginPointer();
+            for (var level = 41; level >= 12; level--)
+            {
+                VolumeSlider.Value = level;
+                await Task.Delay(16);
+            }
+            var duringDrag = home.VolumeLevels.Count;
+            _volumeInput.FinishPointer();
+            await MainWindow.WaitUntilAsync(() => home.VolumeLevels.LastOrDefault() == 0.12);
+            log.AppendLine($"30 volume changes in {watch.ElapsedMilliseconds} ms, {duringDrag} writes during the drag, " +
+                $"{home.VolumeLevels.Count} total");
+            MainWindow.Check(duringDrag >= 2 && home.VolumeLevels.Count < 30 &&
+                home.VolumeLevels.SequenceEqual(home.VolumeLevels.Distinct().OrderDescending()),
+                "The slider stalled, flooded the player or replayed an older level.");
+        }
+        finally
+        {
+            home.ReleaseVolume.TrySetResult();
+            Close();
+        }
+
+        void CheckControls()
+        {
+            RenderState(station, "");
+            MainWindow.Check(queue.All(button => !button.IsEnabled) && !SeekSlider.IsEnabled,
+                "A single radio station enabled track controls.");
+            MainWindow.Check(PlayButton.IsEnabled && StopButton.IsEnabled && VolumeSlider.IsEnabled,
+                "Radio lost pause, stop or volume.");
+            RenderState(station with { ContentId = "library://track/42", Duration = 200 }, "");
+            MainWindow.Check(queue.All(button => button.IsEnabled) && SeekSlider.IsEnabled,
+                "Switching from radio to a track left controls disabled.");
+        }
+    }
+}
+
 public sealed partial class CameraPreviewWindow
 {
     internal async Task CheckCameraAsync(TestHome home)
@@ -173,6 +264,9 @@ internal sealed class TestHome : IDisposable
     private bool _enabled;
     public string Address { get; }
     public int Downloads { get; private set; }
+    public List<double> VolumeLevels { get; } = [];
+    public TaskCompletionSource ReleaseVolume { get; } = new();
+    public int OtherPlayerRequests { get; private set; }
     public TaskCompletionSource ConfigStarted { get; private set; } = new();
     public TaskCompletionSource ReleaseConfig { get; private set; } = new();
     public string GateState { get; set; } = "closed";
@@ -222,6 +316,20 @@ internal sealed class TestHome : IDisposable
                 return;
             }
             var body = await new StreamReader(context.Request.InputStream).ReadToEndAsync();
+            if (path == "/api/services/media_player/volume_set")
+            {
+                using var command = JsonDocument.Parse(body);
+                VolumeLevels.Add(command.RootElement.GetProperty("volume_level").GetDouble());
+                await ReleaseVolume.Task;
+                return;
+            }
+            if (path.StartsWith("/api/services/media_player/", StringComparison.Ordinal) ||
+                path == "/api/states/media_player.test")
+            {
+                OtherPlayerRequests++;
+                response.StatusCode = 404;
+                return;
+            }
             if (path == "/api/states" && DiscoveryOffline) { response.StatusCode = 503; return; }
             if (path.StartsWith("/api/services/cover/", StringComparison.Ordinal))
             {

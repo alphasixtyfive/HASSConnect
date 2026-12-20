@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Net.Http.Json;
 using System.Text.Json;
 using HassConnect.Core;
 
@@ -13,6 +14,47 @@ public sealed partial class HaClient
         ValidateMediaPlayerId(entityId);
         var item = await ReadEntityAsync(entityId, ct).ConfigureAwait(false);
         return item is { } entity ? ReadMediaPlayerState(entityId, entity) : null;
+    }
+
+    // Only the player window needs queue details. Keep tray status reads to one request.
+    public async Task<MediaPlayerState?> GetPlaybackStateAsync(string entityId, MediaPlayerState? previous, CancellationToken ct)
+    {
+        var state = await GetMediaPlayerStateAsync(entityId, ct).ConfigureAwait(false);
+        if (state is not { IsLiveRadio: true, MusicAssistantQueueId.Length: > 0 }) return state;
+
+        // Queue edits can leave the station URI unchanged. Recheck periodically, not on every poll.
+        var now = DateTimeOffset.UtcNow;
+        if (previous?.EntityId == entityId && previous.MusicAssistantQueueId == state.MusicAssistantQueueId &&
+            previous.ContentId == state.ContentId && now - previous.QueueCheckedAt < TimeSpan.FromSeconds(15))
+            return state with { QueueSize = previous.QueueSize, QueueCheckedAt = previous.QueueCheckedAt };
+
+        var size = await GetRadioQueueSizeAsync(state, ct).ConfigureAwait(false);
+        return state with { QueueSize = size, QueueCheckedAt = now };
+    }
+
+    private async Task<int?> GetRadioQueueSizeAsync(MediaPlayerState state, CancellationToken ct)
+    {
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        deadline.CancelAfter(TimeSpan.FromSeconds(2));
+        try
+        {
+            using var request = Authorized(HttpMethod.Post, "api/services/music_assistant/get_queue?return_response");
+            request.Content = JsonContent.Create(new { entity_id = state.EntityId });
+            using var response = await _http.SendAsync(request, deadline.Token).ConfigureAwait(false);
+            if (!response.IsSuccessStatusCode) return null;
+            var result = await response.Content.ReadFromJsonAsync<JsonElement>(deadline.Token).ConfigureAwait(false);
+            if (result.ValueKind != JsonValueKind.Object ||
+                !result.TryGetProperty("service_response", out var queues) || queues.ValueKind != JsonValueKind.Object ||
+                !queues.TryGetProperty(state.EntityId, out var queue) || BooleanProperty(queue, "active") != true ||
+                StringProperty(queue, "queue_id") != state.MusicAssistantQueueId) return null;
+            return NumberProperty(queue, "items");
+        }
+        catch (Exception ex) when (ex is OperationCanceledException or HttpRequestException or JsonException)
+        {
+            // A missing or slow queue service must not take the player offline.
+            ct.ThrowIfCancellationRequested();
+            return null;
+        }
     }
 
     public Task InvokeMediaPlayerAsync(string entityId, MediaPlayerCommand command, CancellationToken ct)
@@ -189,6 +231,9 @@ public sealed partial class HaClient
         {
             DeviceClass = StringProperty(attributes, "device_class"),
             ContentId = StringProperty(attributes, "media_content_id"),
+            ContentType = StringProperty(attributes, "media_content_type"),
+            MusicAssistantQueueId = StringProperty(attributes, "app_id") == "music_assistant"
+                ? StringProperty(attributes, "active_queue") : null,
             Title = StringProperty(attributes, "media_title"),
             Artist = StringProperty(attributes, "media_artist") ?? StringProperty(attributes, "media_album_artist"),
             Album = StringProperty(attributes, "media_album_name"),

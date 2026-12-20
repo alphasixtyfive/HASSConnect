@@ -56,6 +56,112 @@ public sealed class MediaPlayerTests
         Assert.False(state.Supports(MediaPlayerFeatures.PlayMedia));
     }
 
+    [Theory]
+    [InlineData("music", "library://radio/42", null, true)]
+    [InlineData("music", "media-source://radio_browser/station-id", null, true)]
+    [InlineData("radio", "https://example.com/live", null, true)]
+    [InlineData("music", "library://track/42", null, false)]
+    [InlineData("music", "https://radio/stream", null, false)]
+    [InlineData("music", "https://example.com/radio/42", null, false)]
+    [InlineData("music", null, null, false)]
+    [InlineData("radio", "library://radio/42", 180, false)]
+    public void RecognizesStationsWithoutGuessingFromNamesOrMissingDuration(
+        string type, string? id, int? duration, bool radio)
+    {
+        var player = new MediaPlayerState(EntityId, "Radio", "playing", MediaPlayerFeatures.NextTrack)
+        {
+            ContentType = type, ContentId = id, Duration = duration, Title = "Radio", Source = "Radio"
+        };
+
+        Assert.Equal(radio, player.IsLiveRadio);
+        Assert.Equal(!radio, player.CanUseQueueControls);
+    }
+
+    [Theory]
+    [InlineData("playing", 1, false)]
+    [InlineData("buffering", 1, false)]
+    [InlineData("paused", 1, false)]
+    [InlineData("idle", 1, false)]
+    [InlineData("playing", 3, true)]
+    public async Task ChecksTheActiveMusicAssistantQueueOnlyForRadioControls(string playback, int items, bool enabled)
+    {
+        var id = "library://radio/42";
+        var reads = 0;
+        using var handler = new Handler(async request =>
+        {
+            if (request.Method == HttpMethod.Get)
+                return PlayerResponse(playback, id);
+
+            Assert.Equal(HttpMethod.Post, request.Method);
+            Assert.Equal("/api/services/music_assistant/get_queue?return_response", request.RequestUri?.PathAndQuery);
+            Assert.Equal("test-token", request.Headers.Authorization?.Parameter);
+            Assert.Equal("""{"entity_id":"media_player.study"}""", await request.Content!.ReadAsStringAsync());
+            reads++;
+            return new(HttpStatusCode.OK)
+            {
+                Content = new StringContent($$"""
+                    { "service_response": { "media_player.study": { "active": true, "queue_id": "speaker", "items": {{items}} } } }
+                    """)
+            };
+        });
+        using var client = new HaClient(Server, "test-token", handler);
+
+        await client.GetMediaPlayerStateAsync(EntityId, CancellationToken.None);
+        Assert.Equal(0, reads);
+        var state = (await client.GetPlaybackStateAsync(EntityId, null, CancellationToken.None))!;
+        Assert.True(state.IsLiveRadio);
+        Assert.Equal(enabled, state.CanUseQueueControls);
+        Assert.True(state.Supports(MediaPlayerFeatures.Pause | MediaPlayerFeatures.Stop | MediaPlayerFeatures.VolumeSet));
+        var refreshed = await client.GetPlaybackStateAsync(EntityId, state, CancellationToken.None);
+        Assert.Equal(enabled, refreshed!.CanUseQueueControls);
+        Assert.Equal(1, reads);
+
+        // An external queue edit can leave the same station playing.
+        items = enabled ? 1 : 2;
+        var expired = refreshed with { QueueCheckedAt = DateTimeOffset.UtcNow.AddMinutes(-1) };
+        var edited = await client.GetPlaybackStateAsync(EntityId, expired, CancellationToken.None);
+        Assert.Equal(!enabled, edited!.CanUseQueueControls);
+        Assert.Equal(2, reads);
+
+        id = "radio_browser://radio/station";
+        var other = await client.GetPlaybackStateAsync(EntityId, edited, CancellationToken.None);
+        Assert.True(other!.IsLiveRadio);
+        Assert.Equal(3, reads);
+        id = "library://track/42";
+        var track = await client.GetPlaybackStateAsync(EntityId, other, CancellationToken.None);
+        Assert.True(track!.CanUseQueueControls);
+        Assert.Equal(3, reads);
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.NotFound, "")]
+    [InlineData(HttpStatusCode.OK, "invalid json")]
+    [InlineData(HttpStatusCode.OK, """{"service_response":{"media_player.study":{"active":true,"queue_id":"other","items":3}}}""")]
+    public async Task KeepsRadioAvailableWithoutMatchingQueueDetails(HttpStatusCode status, string body)
+    {
+        using var handler = new Handler(request => Task.FromResult(request.Method == HttpMethod.Get
+            ? PlayerResponse("playing", "library://radio/42")
+            : new HttpResponseMessage(status) { Content = new StringContent(body) }));
+        using var client = new HaClient(Server, "test-token", handler);
+
+        var state = await client.GetPlaybackStateAsync(EntityId, null, CancellationToken.None);
+        Assert.False(state!.CanUseQueueControls);
+        Assert.True(state.Supports(MediaPlayerFeatures.Stop));
+    }
+
+    private static HttpResponseMessage PlayerResponse(string state, string id) => new(HttpStatusCode.OK)
+    {
+        Content = new StringContent($$"""
+            {
+              "entity_id": "media_player.study", "state": "{{state}}",
+              "attributes": {
+                "media_content_type": "music", "media_content_id": "{{id}}", "supported_features": 8320959,
+                "app_id": "music_assistant", "active_queue": "speaker", "shuffle": false, "repeat": "off"
+              }
+            }
+            """)
+    };
+
     [Fact]
     public async Task TreatsARemovedPlayerAsMissing()
     {

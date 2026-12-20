@@ -75,11 +75,27 @@ public sealed class NotificationMessageTests
         var message = NotificationMessage.Parse(json.RootElement);
 
         Assert.Equal(expectedCamera, message.Camera);
+        Assert.True(message.ShowCameraButton);
         Assert.Equal(expectedPopup, message.CameraPopup);
         Assert.False(message.CameraMuted);
         Assert.Null(message.CameraTimeout);
         Assert.Equal("/local/door.jpg", message.Image);
         Assert.Equal("/dashboard-intercom/front-door", message.Url);
+    }
+
+    [Fact]
+    public void CameraBodyClickLeavesRoomForThreeCustomButtons()
+    {
+        using var json = JsonDocument.Parse("""
+            {"message":"Motion","data":{"camera_entity_id":"camera.driveway","image":"/local/driveway.jpg",
+             "camera_button":false,"url":"","actions":[{"action":"15","title":"15 mins"},{"action":"30","title":"30 mins"},
+                                 {"action":"60","title":"1 hour"}]}}
+            """);
+        var message = NotificationMessage.Parse(json.RootElement);
+        Assert.Equal("camera.driveway", message.Camera);
+        Assert.Null(message.Url);
+        Assert.False(message.ShowCameraButton);
+        Assert.Equal(["15", "30", "60"], message.Actions.Select(action => action.Id));
     }
 
     [Theory]

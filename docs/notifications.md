@@ -96,10 +96,23 @@ expire after 24 hours or when the app restarts.
 
 ## Live camera notifications
 
-Send `camera_entity_id` to add a **View live** button. Clicking the notification
-also opens the native viewer unless the payload specifies a `url`. For an
-automatic popup, enable **Allow automatic camera popups** in HASS Connect’s
-Notifications settings and send `camera_popup: true`:
+Send `camera_entity_id` to open the live camera when you click the snapshot
+or the notification text. Leave out `url`, since it opens a browser instead.
+Set `camera_button: false` to skip the **View live** button and leave room for
+up to three actions of your own.
+
+```yaml
+action: notify.mobile_app_desktop
+data:
+  message: Motion on the driveway
+  data:
+    image: /media/local/camera/snapshots/driveway.jpg
+    camera_entity_id: camera.driveway
+    camera_button: false
+```
+
+For an automatic popup, enable **Allow automatic camera popups** in HASS
+Connect’s Notifications settings and send `camera_popup: true`:
 
 ```yaml
 action: notify.mobile_app_desktop
@@ -118,8 +131,8 @@ data:
 `image` is the optional still image. The viewer can show it while opening the
 stream. `camera_entity_id` selects the live camera from the PC’s connected Home
 Assistant instance. Without `camera_popup: true`, or with automatic popups off on
-the PC, the message appears as a Windows notification with **View live** and up
-to two additional buttons. A Home Assistant dashboard button can call the same
+the PC, the message appears as a Windows notification. By default it includes
+**View live** and up to two more buttons. A Home Assistant dashboard button can call the same
 notify action to open the camera on the selected PC.
 
 Both options below apply only to automatic popups.
