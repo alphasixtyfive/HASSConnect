@@ -3,6 +3,8 @@ using HassConnect.HomeAssistant;
 
 namespace HassConnect.App.Views;
 
+internal sealed record QuickPlayerDetails(string? Title, string? Artist, string? Volume);
+
 internal static class QuickActionLabels
 {
     public static string Status(QuickActionDefinition action, QuickActionState? reading) =>
@@ -25,12 +27,17 @@ internal static class QuickActionLabels
             _ => "Unknown"
         };
 
-    public static (string Title, string? Artist)? NowPlaying(MediaPlayerState? player)
+    public static QuickPlayerDetails? PlayerDetails(MediaPlayerState? player)
     {
-        if (player is not { State: "playing", DisplayTitle: { } title }) return null;
-        var artist = !string.IsNullOrWhiteSpace(player.Title) && !string.IsNullOrWhiteSpace(player.Artist) &&
-            !title.Equals(player.Artist, StringComparison.OrdinalIgnoreCase) ? player.Artist : null;
-        return (title, artist);
+        if (player is not { State: "playing" or "paused" or "buffering" or "idle" or "on" }) return null;
+        var title = player.State is "idle" or "on" ? null : player.DisplayTitle?.Trim();
+        var artist = player.Artist?.Trim();
+        if (title is null || string.IsNullOrWhiteSpace(player.Title) || string.IsNullOrEmpty(artist) ||
+            title.Equals(artist, StringComparison.OrdinalIgnoreCase))
+            artist = null;
+        var volume = player.IsMuted == true ? "Muted" :
+            player.Volume is { } level ? $"Volume {level * 100:F0}%" : null;
+        return new(title, artist, volume);
     }
 
     public static string Operation(string operation) => operation switch

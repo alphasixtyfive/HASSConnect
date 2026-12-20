@@ -9,8 +9,7 @@
       </ResourceDictionary.MergedDictionaries>
       <ResourceDictionary.ThemeDictionaries>
         <ResourceDictionary x:Key="Default">
-          <Color x:Key="WindowSurfaceColor">#F3F3F3</Color>
-          <Color x:Key="NavigationSurfaceColor">#EBEBEB</Color>
+          <SolidColorBrush x:Key="NavigationSurfaceBrush" Color="#EBEBEB" />
           <SolidColorBrush x:Key="WindowSurfaceBrush" Color="#F3F3F3" />
           <SolidColorBrush x:Key="CardSurfaceBrush" Color="#FFFFFF" />
           <SolidColorBrush x:Key="SectionBorderBrush" Color="#DEDEDE" />
@@ -25,8 +24,7 @@
           <SolidColorBrush x:Key="DangerButtonForegroundDisabledBrush" Color="#5C000000" />
         </ResourceDictionary>
         <ResourceDictionary x:Key="Dark">
-          <Color x:Key="WindowSurfaceColor">#202020</Color>
-          <Color x:Key="NavigationSurfaceColor">#1B1B1B</Color>
+          <SolidColorBrush x:Key="NavigationSurfaceBrush" Color="#1B1B1B" />
           <SolidColorBrush x:Key="WindowSurfaceBrush" Color="#202020" />
           <SolidColorBrush x:Key="CardSurfaceBrush" Color="#2B2B2B" />
           <SolidColorBrush x:Key="SectionBorderBrush" Color="#404040" />
@@ -41,8 +39,7 @@
           <SolidColorBrush x:Key="DangerButtonForegroundDisabledBrush" Color="#5DFFFFFF" />
         </ResourceDictionary>
         <ResourceDictionary x:Key="HighContrast">
-          <Color x:Key="WindowSurfaceColor">#000000</Color>
-          <Color x:Key="NavigationSurfaceColor">#000000</Color>
+          <SolidColorBrush x:Key="NavigationSurfaceBrush" Color="{ThemeResource SystemColorWindowColor}" />
           <SolidColorBrush x:Key="WindowSurfaceBrush" Color="{ThemeResource SystemColorWindowColor}" />
           <SolidColorBrush x:Key="CardSurfaceBrush" Color="{ThemeResource SystemColorWindowColor}" />
           <SolidColorBrush x:Key="SectionBorderBrush" Color="{ThemeResource SystemColorWindowTextColor}" />

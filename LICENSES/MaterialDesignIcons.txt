@@ -2,7 +2,14 @@ Material Design Icons v7.4.47 by the Pictogrammers and contributors
 https://github.com/Templarian/MaterialDesign-SVG/tree/9e04201d4557e729822fb57f62a316c3dea1d4a8
 
 HASS Connect uses the path data from the following icons, rendered through WinUI.
-spotlight, led-strip-variant, printer-3d, gate, router-wireless, shield-lock-outline, power-socket, fan, roller-shade, thermostat, robot-vacuum
+spotlight, led-strip-variant, printer-3d, gate, router-wireless, shield-lock-outline,
+power-socket, fan, roller-shade, thermostat, robot-vacuum, lamp-outline,
+floor-lamp-outline, desk-lamp, ceiling-light-outline, wall-sconce-outline, outdoor-lamp,
+lightbulb-night-outline, lightbulb-multiple-outline, string-lights, light-switch, blinds,
+curtains, door, garage, doorbell, sofa-outline, bed-outline, tree-outline,
+sprinkler-variant, cctv, air-conditioner, radiator, ceiling-fan, washing-machine,
+dishwasher, coffee-maker-outline, air-purifier, water-boiler, radio, speaker-multiple,
+playlist-music-outline, cast, blinds-horizontal, door-open, gate-open, garage-open, remote
 
 Pictogrammers Free License
 --------------------------

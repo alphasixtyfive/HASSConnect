@@ -29,6 +29,7 @@
                       SelectionChanged="IconCategory_Changed" AutomationProperties.Name="Icon category">
               <ComboBoxItem Content="All" Tag="" />
               <ComboBoxItem Content="Home" Tag="Home" />
+              <ComboBoxItem Content="Lighting" Tag="Lighting" />
               <ComboBoxItem Content="Devices" Tag="Devices" />
               <ComboBoxItem Content="Media" Tag="Media" />
               <ComboBoxItem Content="Symbols" Tag="Symbols" />
@@ -51,16 +52,16 @@
                         Visibility="Collapsed" Foreground="{ThemeResource AccentFillColorDefaultBrush}" />
             </Grid>
           </Button>
-          <GridView x:Name="IconGrid" Height="292" HorizontalAlignment="Stretch"
+          <GridView x:Name="IconGrid" Height="272" HorizontalAlignment="Stretch"
                     SelectionMode="Single" IsItemClickEnabled="True" ItemClick="IconGrid_ItemClick"
                     AutomationProperties.Name="Available icons">
             <GridView.ItemTemplate>
               <DataTemplate x:DataType="local:QuickIconChoice">
-                <StackPanel Width="62" Height="62" Spacing="3" VerticalAlignment="Center"
+                <StackPanel Width="71" Height="64" Spacing="4" Padding="0,5,0,0" VerticalAlignment="Center"
                             ToolTipService.ToolTip="{x:Bind Name}">
                   <ContentPresenter Content="{x:Bind Icon}" HorizontalAlignment="Center" />
                   <TextBlock Text="{x:Bind Name}" FontSize="12" TextAlignment="Center"
-                             TextTrimming="CharacterEllipsis" MaxLines="1" />
+                             TextWrapping="WrapWholeWords" TextTrimming="CharacterEllipsis" MaxLines="2" />
                 </StackPanel>
               </DataTemplate>
             </GridView.ItemTemplate>

@@ -3,7 +3,7 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:views="using:HassConnect.App.Views"
     Title="HASS Connect">
-  <Grid x:Name="Root" Background="Transparent">
+  <Grid x:Name="Root" Background="{ThemeResource WindowSurfaceBrush}">
     <Grid.Resources>
       <Style x:Key="FieldError" TargetType="TextBlock">
         <Setter Property="FontSize" Value="12" />
@@ -33,8 +33,8 @@
       </Style>
     </Grid.Resources>
     <Grid.ColumnDefinitions><ColumnDefinition Width="176" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
-    <Border BorderBrush="{ThemeResource SectionBorderBrush}" BorderThickness="0,0,1,0">
-      <Border.Background><SolidColorBrush Color="{ThemeResource NavigationSurfaceColor}" /></Border.Background>
+    <Border Background="{ThemeResource NavigationSurfaceBrush}"
+            BorderBrush="{ThemeResource SectionBorderBrush}" BorderThickness="0,0,1,0">
       <Grid>
         <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
         <StackPanel>
@@ -50,9 +50,8 @@
               <Grid Width="32" Height="32" VerticalAlignment="Center">
                 <FontIcon Glyph="&#xE7F4;" FontSize="30" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                 <Border Width="12" Height="12" CornerRadius="6" BorderThickness="2"
-                        HorizontalAlignment="Right" VerticalAlignment="Bottom">
-                  <Border.Background><SolidColorBrush Color="{ThemeResource NavigationSurfaceColor}" /></Border.Background>
-                  <Border.BorderBrush><SolidColorBrush Color="{ThemeResource NavigationSurfaceColor}" /></Border.BorderBrush>
+                  HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                  Background="{ThemeResource NavigationSurfaceBrush}" BorderBrush="{ThemeResource NavigationSurfaceBrush}">
                   <Border x:Name="SidebarStatusDot" Style="{StaticResource StatusDot}" />
                 </Border>
               </Grid>

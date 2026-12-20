@@ -9,7 +9,6 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
-using Microsoft.UI.Xaml.Media;
 using Windows.Graphics;
 
 namespace HassConnect.App;
@@ -215,7 +214,7 @@ internal sealed partial class QuickAccessWindow : Window
         var status = new TextBlock
         {
             FontSize = 12,
-            Foreground = SecondaryBrush,
+            Style = (Style)Surface.Resources["TileSubtitle"],
             TextTrimming = TextTrimming.CharacterEllipsis,
             MaxLines = 1
         };
@@ -362,21 +361,21 @@ internal sealed partial class QuickAccessWindow : Window
     {
         if (!IsVisible) return;
         var state = new QuickActionState(player?.State ?? "unavailable");
-        var nowPlaying = QuickActionLabels.NowPlaying(player);
+        var details = QuickActionLabels.PlayerDetails(player);
         foreach (var tile in _tiles)
             if (tile.Action.Operation == QuickActionPolicy.OpenMediaPlayer && tile.Action.EntityId == entityId &&
-                (tile.State != state || tile.NowPlaying != nowPlaying))
-                UpdateTile(tile, state, nowPlaying);
+                (tile.State != state || tile.PlayerDetails != details))
+                UpdateTile(tile, state, details);
     }
 
     private static bool SameActionState(ActionTile tile, QuickActionState? state) => tile.LevelTile is not null
         ? state?.LevelFor(tile.Action.Operation) == tile.PreviousState?.LevelFor(tile.Action.Operation)
         : state?.State == tile.PreviousState?.State;
 
-    private static void UpdateTile(ActionTile tile, QuickActionState? reading, (string Title, string? Artist)? nowPlaying = null)
+    private void UpdateTile(ActionTile tile, QuickActionState? reading, QuickPlayerDetails? player = null)
     {
         tile.State = reading;
-        tile.NowPlaying = nowPlaying;
+        tile.PlayerDetails = player;
         if (tile.LevelTile is { } level)
         {
             level.UpdateLevel(reading?.LevelFor(tile.Action.Operation), "Unavailable");
@@ -386,27 +385,21 @@ internal sealed partial class QuickAccessWindow : Window
         var status = QuickActionLabels.Status(tile.Action, reading);
         var subtitle = status;
         var description = $"{QuickActionLabels.Operation(tile.Action.Operation)} {tile.Action.Label}. {status}.";
-        if (nowPlaying is { } track)
+        if (player?.Title is { } title)
         {
-            var fullTrack = track.Artist is { } artist ? $"{track.Title} — {artist}" : track.Title;
-            subtitle = Grid.GetColumnSpan(tile.Element) > 1 ? fullTrack : track.Title;
+            var fullTrack = player.Artist is { } artist ? $"{title} by {artist}" : title;
+            if (reading?.State == "playing")
+                subtitle = Grid.GetColumnSpan(tile.Element) > 1 ? fullTrack : title;
             description += $" {fullTrack}.";
         }
+        if (player?.Volume is { } volume) description += $" {volume}.";
 
         tile.Status!.Text = subtitle;
-        tile.Icon!.Foreground = reading?.State is "playing" or "on" or "open" or "opening" ? AccentBrush : PrimaryBrush;
+        tile.Icon!.Style = reading?.State is "playing" or "on" or "open" or "opening"
+            ? (Style)Surface.Resources["ActiveTileIcon"] : null;
         AutomationProperties.SetName(tile.Input, description);
         ToolTipService.SetToolTip(tile.Input, $"{description} {tile.Action.EntityId}");
     }
-
-    private static Brush? AccentBrush => Application.Current.Resources.TryGetValue("AccentFillColorDefaultBrush", out var value)
-        ? value as Brush : null;
-
-    private static Brush? PrimaryBrush => Application.Current.Resources.TryGetValue("TextFillColorPrimaryBrush", out var value)
-        ? value as Brush : null;
-
-    private static Brush? SecondaryBrush => Application.Current.Resources.TryGetValue("TextFillColorSecondaryBrush", out var value)
-        ? value as Brush : null;
 
     private sealed class ActionTile(QuickActionDefinition action, FrameworkElement element, Control input)
     {
@@ -419,7 +412,7 @@ internal sealed partial class QuickAccessWindow : Window
         public int Row => Grid.GetRow(Element);
         public int Column => Grid.GetColumn(Element);
         public QuickActionState? State { get; set; }
-        public (string Title, string? Artist)? NowPlaying { get; set; }
+        public QuickPlayerDetails? PlayerDetails { get; set; }
         public QuickActionState? PreviousState { get; set; }
         public bool IsOptimistic { get; set; }
         public int? PendingLevel { get; set; }
@@ -476,7 +469,8 @@ internal sealed partial class QuickAccessWindow : Window
             : GetDpiForWindow(_windowHandle) / 96d;
         var rows = ActionsGrid.RowDefinitions.Count;
         var levelRows = _tiles.Where(tile => tile.LevelTile is not null).Select(tile => tile.Row).Distinct().Count();
-        var contentHeight = levelRows == 0 ? 112 + rows * 72 : 96 + (rows - levelRows) * 72 + levelRows * 78;
+        // Keep the same footer gap with 64 DIP buttons and 72 DIP slider rows.
+        var contentHeight = 96 + rows * 72 + levelRows * 8;
         var desiredHeight = (rows == 0 ? 210 : contentHeight) + (hasMessage ? 26 : 0);
         var width = Math.Min((int)Math.Ceiling(WindowWidth * scale), work.Right - work.Left - EdgeGap * 2);
         var height = Math.Min((int)Math.Ceiling(desiredHeight * scale), work.Bottom - work.Top - EdgeGap * 2);

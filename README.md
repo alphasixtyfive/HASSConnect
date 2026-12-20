@@ -140,8 +140,9 @@ the [PC command reference](docs/commands.md) and [custom-command guide](docs/cus
 ## Quick access
 
 Open **Quick access** in the app to add up to 16 Home Assistant actions. Search by
-name or entity ID and choose an action and icon. Use a row’s **More** menu to move
-it up or down.
+name or entity ID and choose an action and icon. Search the icon picker by name
+or browse categories such as **Lighting** and **Media**. Use a row’s **More**
+menu to move it up or down.
 Lights, switches, fans and toggle helpers support toggle, on and off; scripts, scenes and
 buttons support run. Covers offer the actions supported by each device, including toggle
 when both open and close are available. Add a **Brightness slider** for a dimmable
@@ -160,8 +161,10 @@ or press Escape to close it.
 
 ## Media player popup
 
-Add a media player in **Quick access** and choose **Open player**. Click its tile
-to see what’s playing or browse for something else to play. Volume changes as you
+Add a media player in **Quick access** and choose **Open player**. While music
+plays, compact tiles show the title and **Wide** tiles also show the artist.
+Hover over either size for playback and volume details when available.
+Click the tile to open the player or browse for something else to play. Volume changes as you
 drag the slider. When you seek through a track, playback jumps on release.
 
 The available controls depend on the device and what’s playing. For a single live

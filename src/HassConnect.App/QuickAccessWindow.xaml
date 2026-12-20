@@ -4,6 +4,14 @@
     Title="Quick access">
   <Border x:Name="Surface" Background="{ThemeResource CardSurfaceBrush}"
           KeyDown="Surface_KeyDown">
+    <Border.Resources>
+      <Style x:Key="ActiveTileIcon" TargetType="IconSourceElement">
+        <Setter Property="Foreground" Value="{ThemeResource AccentFillColorDefaultBrush}" />
+      </Style>
+      <Style x:Key="TileSubtitle" TargetType="TextBlock">
+        <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}" />
+      </Style>
+    </Border.Resources>
     <Grid>
       <Grid.RowDefinitions>
         <RowDefinition Height="Auto" />

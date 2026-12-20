@@ -9,6 +9,7 @@ using HassConnect.App.Views;
 using HassConnect.Core;
 using HassConnect.HomeAssistant;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Automation.Provider;
 using Microsoft.UI.Xaml.Controls;
@@ -58,6 +59,13 @@ public sealed partial class MainWindow
 
                 await new MediaPlayerWindow(session, ElementTheme.Default).CheckPlayerControlsAsync(home, log);
                 log.AppendLine("Radio, track and live volume checks passed in the full and mini player");
+                _quickAccessWindow!.CheckPlayerTiles();
+                foreach (var choice in QuickActionIcons.Choices)
+                {
+                    QuickActionPolicy.Create("switch.test", "Test", choice.Id, QuickActionPolicy.Toggle);
+                    _ = choice.CreateSource(20);
+                }
+                log.AppendLine($"Quick access player states and {QuickActionIcons.Choices.Count} icons passed");
 
                 var camera = QuickActionPolicy.Create("camera.entry", "Entry", null, QuickActionPolicy.ViewCamera);
                 await session.SaveQuickActionAsync(camera, null);
@@ -130,6 +138,53 @@ public sealed partial class MainWindow
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(6));
         while (!ready()) await Task.Delay(25, timeout.Token);
+    }
+}
+
+internal sealed partial class QuickAccessWindow
+{
+    internal void CheckPlayerTiles()
+    {
+        var wide = QuickActionPolicy.Create("media_player.wide", "Lounge", "mdi:speaker",
+            QuickActionPolicy.OpenMediaPlayer, QuickActionSize.Wide);
+        var compact = wide with { EntityId = "media_player.small", Size = QuickActionSize.Compact };
+        PopulateActions([wide, compact], isConnected: true);
+        var player = new MediaPlayerState(wide.EntityId, wide.Label, "playing", MediaPlayerFeatures.VolumeSet)
+        {
+            Title = "Track", Artist = "Artist", Volume = 0.42
+        };
+        var button = _tiles[0].Input;
+        var subtitle = _tiles[0].Status!;
+        // Exercise the normal update path without activating a tray popup.
+        IsVisible = true;
+        try
+        {
+            SetMediaPlayerState(wide.EntityId, player);
+            MainWindow.Check(subtitle.Text == "Track by Artist" &&
+                AutomationProperties.GetName(button).Contains("Playing. Track by Artist. Volume 42%."),
+                "Wide tile lost its track or accessible playback details.");
+            SetMediaPlayerState(wide.EntityId, player with { Volume = 0 });
+            MainWindow.Check(subtitle.Text == "Track by Artist" &&
+                ToolTipService.GetToolTip(button) is string tooltip && tooltip.Contains("Volume 0%."),
+                "Volume updates should refresh only the description.");
+            SetMediaPlayerState(wide.EntityId, player with { State = "paused", IsMuted = true });
+            MainWindow.Check(subtitle.Text == "Paused" && AutomationProperties.GetName(button).Contains("Muted."),
+                "Paused tile lost its state or mute information.");
+            SetMediaPlayerState(wide.EntityId, player with { Artist = " track ", Volume = null });
+            MainWindow.Check(subtitle.Text == "Track" && !AutomationProperties.GetName(button).Contains("Volume"),
+                "Repeated artist or absent volume left extra text.");
+            SetMediaPlayerState(wide.EntityId, player with { Title = null, Channel = "Station" });
+            MainWindow.Check(subtitle.Text == "Station", "Station fallback included a stray artist.");
+            SetMediaPlayerState(wide.EntityId, player with { State = "off" });
+            MainWindow.Check(subtitle.Text == "Off" && !AutomationProperties.GetName(button).Contains("Track"),
+                "Powered down player kept stale details.");
+
+            SetMediaPlayerState(compact.EntityId, player with { EntityId = compact.EntityId });
+            MainWindow.Check(_tiles[1].Status!.Text == "Track" &&
+                AutomationProperties.GetName(_tiles[1].Input).Contains("Track by Artist. Volume 42%."),
+                "Compact tile did not keep the full accessible description.");
+        }
+        finally { Hide(); }
     }
 }
 

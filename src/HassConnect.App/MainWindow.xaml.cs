@@ -5,7 +5,6 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
-using Microsoft.UI.Xaml.Media;
 using HassConnect.App.Services;
 using HassConnect.App.Views;
 using HassConnect.Core;
@@ -39,7 +38,6 @@ public sealed partial class MainWindow : Window
             Math.Min((int)(840 * scale), workArea.Height - (int)(32 * scale))));
         UpdateWindowMinimumSize();
         AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "app.ico"));
-        SystemBackdrop = new MicaBackdrop();
         Root.ActualThemeChanged += (_, _) => UpdateTitleBar();
         Activated += (_, args) => { if (args.WindowActivationState == WindowActivationState.Deactivated) HideToken(); };
         _tray = new TrayIcon(_windowHandle, ShowWindow, ShowQuickAccess, () => _ = QuitAsync(), OpenHomeAssistant);

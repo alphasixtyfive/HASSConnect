@@ -37,7 +37,7 @@ public sealed partial class QuickActionIconPicker : UserControl
     private void UpdatePreview()
     {
         var icon = string.IsNullOrEmpty(_selectedIcon) ? _automaticIcon : _selectedIcon;
-        var choice = QuickActionIcons.Choices.FirstOrDefault(item => item.Id == _selectedIcon);
+        var choice = QuickActionIcons.Find(_selectedIcon);
         var label = string.IsNullOrEmpty(_selectedIcon) ? "Automatic" : choice?.Name ?? "Current icon";
         SelectedIconView.IconSource = QuickActionIcons.SourceFor(icon, _entityId, 16);
         AutomaticIconView.IconSource = QuickActionIcons.SourceFor(_automaticIcon, _entityId, 20);
@@ -55,7 +55,7 @@ public sealed partial class QuickActionIconPicker : UserControl
         IconSearch.Text = "";
         IconCategory.SelectedIndex = 0;
         FilterIcons();
-        IconGrid.SelectedItem = QuickActionIcons.Choices.FirstOrDefault(item => item.Id == _selectedIcon);
+        if (IconGrid.SelectedItem is { } selected) IconGrid.ScrollIntoView(selected);
         IconSearch.Focus(FocusState.Programmatic);
     }
 
@@ -67,14 +67,17 @@ public sealed partial class QuickActionIconPicker : UserControl
     {
         if (IconSearch is null || IconCategory is null || IconGrid is null || NoIconsMessage is null) return;
         var query = IconSearch.Text.Trim();
+        var idQuery = query.Replace(' ', '-');
         var category = (IconCategory.SelectedItem as ComboBoxItem)?.Tag as string ?? "";
         var choices = QuickActionIcons.Choices.Where(choice =>
             (category.Length == 0 || choice.Category == category) &&
             (query.Length == 0 || choice.Name.Contains(query, StringComparison.OrdinalIgnoreCase) ||
-             choice.Id.Contains(query, StringComparison.OrdinalIgnoreCase))).ToArray();
+             choice.Id.Contains(idQuery, StringComparison.OrdinalIgnoreCase)))
+            .OrderBy(choice => choice.Name, StringComparer.OrdinalIgnoreCase).ToArray();
         IconGrid.ItemsSource = choices;
         IconGrid.Visibility = choices.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
-        IconGrid.SelectedItem = choices.FirstOrDefault(choice => choice.Id == _selectedIcon);
+        var selected = QuickActionIcons.Find(_selectedIcon);
+        IconGrid.SelectedItem = selected is not null && choices.Contains(selected) ? selected : null;
         NoIconsMessage.Visibility = choices.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 

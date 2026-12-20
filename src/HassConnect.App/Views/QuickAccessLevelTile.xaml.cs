@@ -1,5 +1,4 @@
 using HassConnect.Core;
-using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 
@@ -27,16 +26,11 @@ public sealed partial class QuickAccessLevelTile : UserControl
     internal void SetAction(QuickActionDefinition action, bool compact)
     {
         LabelText.Text = action.Label;
-        var iconSize = compact ? 16 : 20;
-        TileIcon.Width = TileIcon.Height = iconSize;
-        TileIcon.IconSource = QuickActionIcons.SourceFor(action.Icon, action.EntityId, iconSize);
+        TileIcon.IconSource = QuickActionIcons.SourceFor(action.Icon, action.EntityId, 20);
         ToolTipService.SetToolTip(LabelText, action.Label);
         AutomationProperties.SetName(LevelSlider, action.Label);
 
         if (!compact) return;
-        TileBorder.Padding = new Thickness(8, 9, 8, 7);
-        TileContent.ColumnSpacing = 5;
-        IconColumn.Width = new GridLength(18);
         LabelText.FontSize = 13;
         PercentageText.FontSize = 12;
     }

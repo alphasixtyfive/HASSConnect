@@ -412,7 +412,7 @@ public sealed record MediaLibraryRow(MediaBrowseItem Item, bool PlayerCanPlay, s
         if (details.Album is { } album && details.AlbumEdition is { } edition &&
             !album.Contains(edition, StringComparison.OrdinalIgnoreCase))
             release = $"{album} ({edition})";
-        return details.Version is { } version && release is not null ? $"{version} — {release}" : details.Version ?? release ?? "";
+        return details.Version is { } version && release is not null ? $"{version}, {release}" : details.Version ?? release ?? "";
     }
     public Visibility ExtraPlayVisibility => PlayerCanPlay && Item.CanExpand && Item.CanPlay
         ? Visibility.Visible : Visibility.Collapsed;

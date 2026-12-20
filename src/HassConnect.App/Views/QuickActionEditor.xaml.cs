@@ -357,14 +357,13 @@ public sealed class QuickEntityChoice : INotifyPropertyChanged
     public QuickEntityChoice(QuickActionEntity entity)
     {
         Entity = entity;
-        Glyph = QuickActionIcons.EntityGlyphFor(entity.Icon, entity.EntityId);
         Name = entity.Name;
         EntityId = entity.EntityId;
         Domain = EntityId[..EntityId.IndexOf('.')];
     }
 
     public QuickActionEntity Entity { get; }
-    public string Glyph { get; }
+    public IconSource Icon => QuickActionIcons.SourceFor(Entity.Icon, EntityId, 18);
     public string Name { get; }
     public string EntityId { get; }
     public string Domain { get; }
