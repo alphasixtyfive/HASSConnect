@@ -103,8 +103,16 @@ internal sealed class CameraBrowserPlayback(Border host) : IDisposable
     {
         _phase = "the WebView2 runtime";
         if (s_environment is null || s_environment.IsFaulted)
+        {
+            // The app unmutes the video from native controls. Without a gesture inside the page,
+            // Chromium's default autoplay policy would pause it.
+            var options = new CoreWebView2EnvironmentOptions
+            {
+                AdditionalBrowserArguments = "--autoplay-policy=no-user-gesture-required"
+            };
             s_environment = CoreWebView2Environment.CreateWithOptionsAsync(null,
-                Path.Combine(UserDataDirectory.Path, "CameraBrowser"), null).AsTask();
+                Path.Combine(UserDataDirectory.Path, "CameraBrowser"), options).AsTask();
+        }
         var environment = await s_environment.WaitAsync(ct);
         ct.ThrowIfCancellationRequested();
         var view = _view = new CameraVideoView { IsTabStop = false };
